@@ -1,0 +1,21 @@
+{
+  "name": "quotebrace",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Private Handyman Quote Assistant - React chat UI + Node backend, single Railway service",
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "dev:server": "node --watch --env-file=.env server/src/index.js",
+    "dev:client": "npm run dev -w client",
+    "build": "npm run build -w client",
+    "start": "node server/src/index.js",
+    "test": "node --test",
+    "create-user": "node scripts/create-user.js"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}

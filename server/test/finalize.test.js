@@ -1,0 +1,162 @@
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const TEST_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'quotebrace-test-'));
+process.env.DATA_DIR = TEST_DATA_DIR;
+process.env.SESSION_SECRET = 'test-secret-do-not-use-in-prod';
+process.env.SEED_USERNAME = 'testowner';
+process.env.SEED_PASSWORD = 'testpass123';
+process.env.NODE_ENV = 'test';
+delete process.env.GEMINI_API_KEY; // force fixture mode for this test run
+
+const { createApp } = require('../src/app');
+const { ensureSeedUser } = require('../src/auth/users');
+
+let server;
+let baseUrl;
+let cookie;
+
+function authedFetch(urlPath, options = {}) {
+  return fetch(`${baseUrl}${urlPath}`, {
+    ...options,
+    headers: { 'content-type': 'application/json', cookie, ...(options.headers || {}) },
+  });
+}
+
+before(async () => {
+  ensureSeedUser();
+  const app = createApp();
+  server = app.listen(0);
+  await new Promise((resolve) => server.once('listening', resolve));
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'testowner', password: 'testpass123' }),
+  });
+  assert.equal(loginRes.status, 200);
+  cookie = loginRes.headers.get('set-cookie').split(';')[0];
+});
+
+after(async () => {
+  await new Promise((resolve) => server.close(resolve));
+  require('../src/db').close();
+  fs.rmSync(TEST_DATA_DIR, { recursive: true, force: true });
+});
+
+test('unauthenticated requests to /api/quotes are rejected', async () => {
+  const res = await fetch(`${baseUrl}/api/quotes`);
+  assert.equal(res.status, 401);
+});
+
+test('finalize is blocked until all materials are confirmed and assumptions are set, then succeeds', async () => {
+  const createRes = await authedFetch('/api/quotes', { method: 'POST' });
+  assert.equal(createRes.status, 201);
+  const draft = await createRes.json();
+  assert.equal(draft.materials.length,0);
+  draft.customer.name='Dana';
+  draft.jobType='Vanity install';
+  draft.materials=[require('../src/quotes/model').blankMaterial({name:'Vanity'})];
+  const quote = await (await authedFetch('/api/quotes/'+draft.id,{method:'PUT',body:JSON.stringify(draft)})).json();
+  const materialId = quote.materials[0].id;
+
+  // Not ready yet: material unpriced, no crew, no assumptions.
+  const blockedFinalize = await authedFetch(`/api/quotes/${quote.id}/finalize`, { method: 'POST' });
+  assert.equal(blockedFinalize.status, 409);
+  const blockedBody = await blockedFinalize.json();
+  assert.ok(blockedBody.errors.length > 0);
+
+  const totalsBefore = await (await authedFetch(`/api/quotes/${quote.id}/totals`)).json();
+  assert.equal(totalsBefore.readyToFinalize.ready, false);
+  assert.equal(totalsBefore.estimatedCost, null);
+
+  // Confirm the material price manually (recording a source, per the spec).
+  const confirmRes = await authedFetch(`/api/quotes/${quote.id}/materials/${materialId}/confirm-price`, {
+    method: 'POST',
+    body: JSON.stringify({ unitPrice: 349, source: 'manual' }),
+  });
+  assert.equal(confirmRes.status, 200);
+  const confirmed = await confirmRes.json();
+  assert.equal(confirmed.priceStatus, 'confirmed');
+  assert.equal(confirmed.sourceTitle, 'Manually entered by owner');
+
+  // Still blocked: crew/assumptions not set yet.
+  const stillBlocked = await authedFetch(`/api/quotes/${quote.id}/finalize`, { method: 'POST' });
+  assert.equal(stillBlocked.status, 409);
+
+  await authedFetch(`/api/quotes/${quote.id}/crew`, {
+    method: 'PATCH',
+    body: JSON.stringify({ crew: [{ name: 'Lead', dayRate: 400, days: 1 }, { name: 'Helper', dayRate: 200, days: 1 }] }),
+  });
+  await authedFetch(`/api/quotes/${quote.id}/assumptions`, {
+    method: 'PATCH',
+    body: JSON.stringify({ otherCosts: 50, targetMarginPercent: 25 }),
+  });
+
+  const totalsAfter = await (await authedFetch(`/api/quotes/${quote.id}/totals`)).json();
+  assert.equal(totalsAfter.readyToFinalize.ready, true);
+  assert.equal(totalsAfter.estimatedCost, 999);
+  assert.equal(totalsAfter.preTaxQuote, 1332);
+
+  const finalizeRes = await authedFetch(`/api/quotes/${quote.id}/finalize`, { method: 'POST' });
+  assert.equal(finalizeRes.status, 200);
+  const finalized = await finalizeRes.json();
+  assert.equal(finalized.status, 'finalized');
+
+  // Customer view never exposes crew pay, overhead, or profit.
+  const customerView = await (await authedFetch(`/api/quotes/${quote.id}/customer-view`)).json();
+  assert.equal(customerView.total, 1332);
+  const serialized = JSON.stringify(customerView);
+  assert.ok(!serialized.includes('crew'));
+  assert.ok(!serialized.includes('dayRate'));
+  assert.ok(!serialized.includes('otherCosts'));
+  assert.ok(!serialized.includes('Profit') && !serialized.includes('profit'));
+});
+
+test('saved workers, buffered costs, edit conflicts, reopening and persistence',async()=>{
+  async function request(path,body={},method='POST',status=200) {
+    const response=await authedFetch('/api/quotes'+path,{method,body:JSON.stringify(body)});
+    assert.equal(response.status,status);
+    return response.json();
+  }
+  const worker=await request('/workers',{name:'Lee',dayRate:300});
+  const q=await request('',{},'POST',201);
+  const path='/'+q.id;
+  Object.assign(q,{customer:{name:'Taylor',address:'21 Main',phone:'555',email:'a@example.com'},
+    jobType:'Deck',baseDays:2,bufferDays:0.5,crew:[worker],
+    materials:[require('../src/quotes/model').blankMaterial({name:'Boards',unitPrice:25})]});
+  await request(path,{...q,baseDays:-1},'PUT',400);
+  await request(path,{...q,crew:[worker,worker]},'PUT',400);
+  const draft=await request(path,q,'PUT');
+  await request(path,q,'PUT',409);
+  await request(path+'/chat',{message:'Hello'},'POST',503);
+  await request(path+'/materials/'+draft.materials[0].id+'/search',{},'POST',503);
+  await request('/workers',{name:'Lee',dayRate:500});
+  const totals=await (await authedFetch('/api/quotes'+path+'/totals')).json();
+  assert.equal(totals.crewTotal,750);
+  assert.equal(totals.estimatedCost,775);
+  const finalized=await request(path+'/finalize');
+  await request(path,finalized,'PUT',409);
+  const reopened=await request(path+'/reopen');
+  const edited=await request(path,{...reopened,dimensions:'10 ft'},'PUT');
+  assert.equal(edited.crew[0].dayRate,300);
+  const second=new (require('node:sqlite').DatabaseSync)(require('path').join(TEST_DATA_DIR,'quotes.sqlite'),{readOnly:true});
+  const loaded=JSON.parse(second.prepare('SELECT body FROM quotes WHERE id=?').get(q.id).body);
+  second.close();
+  assert.equal(loaded.dimensions,'10 ft');
+  assert.deepEqual(loaded.customer,q.customer);
+});
+
+test('demo price results are clearly labeled',async()=>{
+  const result=await require('../src/gemini/fixtureClient').searchMaterialPrice({material:{name:'Vanity'}});
+  assert.ok(result.candidates.length);
+  for (const candidate of result.candidates) {
+    assert.equal(candidate.status, 'needs_confirmation');
+    assert.equal(candidate.isFixture, true);
+    if (candidate.unitPrice !== undefined) assert.ok(candidate.sourceUrl);
+  }
+});

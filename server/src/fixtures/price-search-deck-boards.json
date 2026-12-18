@@ -1,0 +1,18 @@
+{
+  "_fixture": true,
+  "_note": "Demo-only grounded search result sized to exercise pack rounding (needs 10 boards, sold in packs of 4 -> buy 12). Never a real price.",
+  "candidates": [
+    {
+      "productName": "5/4 in. x 6 in. x 8 ft. Pressure-Treated Decking Board, sold in packs of 4 (FIXTURE DATA)",
+      "sku": "FIXTURE-SKU-20004",
+      "packSize": 4,
+      "unit": "board",
+      "unitPrice": 42.0,
+      "hasSourceLink": true,
+      "sourceUrl": "https://example-fixture.invalid/p/pressure-treated-decking-board-8ft/20004",
+      "sourceTitle": "[FIXTURE - NOT A REAL LOWE'S LISTING] Pressure-Treated Decking Board 8ft, pack of 4",
+      "status": "needs_confirmation",
+      "isFixture": true
+    }
+  ]
+}

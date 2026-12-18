@@ -1,0 +1,65 @@
+*{box-sizing:border-box}
+:root{font:16px/1.5 "Segoe UI",system-ui,sans-serif;color:#193434;background:#f3f5f1;--green:#096954;--border:#dce3dd}
+body,h1,h2,fieldset{margin:0}
+fieldset{padding:0;border:0;min-width:0}
+button,input,textarea,summary{font:inherit;border-radius:9px}
+input,textarea,summary{display:block;width:100%;background:white;color:#183334;border:1px solid #cbd6d1;padding:10px 12px;font-size:16px;font-weight:400}
+textarea{resize:vertical;min-height:94px}
+button,summary{cursor:pointer;font-weight:600}
+summary{display:list-item;font-size:14px}
+details{margin:14px 0}
+button{border:none;background:var(--green);color:white;font-size:14px;padding:12px 18px}
+button:hover{filter:brightness(1.13)}
+button:disabled{cursor:default;opacity:.55}
+a,.link{color:var(--green)}
+.link{background:none;padding:6px 0}
+.secondary{color:var(--green);background:#e3f2eb}
+:focus-visible{outline:3px solid #da953c;outline-offset:2px}
+.top-nav,.row,header,.actions,.entry,.check{display:flex;align-items:center;gap:12px}
+.top-nav{background:#112f30;color:white;padding:15px max(5vw,calc((100vw - 1140px)/2));font-size:14px}
+.brand{font-size:22px;font-weight:750;letter-spacing:-1px;margin-right:auto;display:flex;align-items:center;gap:10px}
+.brand:before{content:"";width:18px;height:21px;border:4px solid #e5aa50;border-top-width:8px;border-radius:4px;transform:skew(-10deg)}
+.top-nav button{background:#274646;padding:8px 14px}
+main{width:min(1140px,92%);margin:34px auto}
+.row,header,.entry{justify-content:space-between}
+header,.actions{flex-wrap:wrap;margin:18px 0}
+h1{font-size:clamp(28px,4vw,38px);letter-spacing:-1.4px;line-height:1.2}
+h2{font-size:22px;letter-spacing:-.6px;margin:3px 0 16px}
+small{color:var(--green);font-weight:750;text-transform:uppercase;letter-spacing:1.6px;font-size:11px}
+p{font-size:14px;color:#586e68}
+section,.login-card{background:white;border:1px solid var(--border);border-radius:17px;padding:clamp(18px,3vw,30px);margin-bottom:20px;box-shadow:0 4px 12px #183d3205}
+.layout,.grid{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(320px,1fr);gap:22px;align-items:start}
+.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+label{font-size:13px;font-weight:600;display:block;margin:0 0 14px}
+input,textarea{margin-top:5px}
+.check{margin:10px}
+.check input{width:auto;accent-color:var(--green)}
+article,.candidate,.entry{border-top:1px solid var(--border);padding:16px 0;margin-top:12px}
+article .row{margin-bottom:10px}
+.candidate button{display:block;margin-top:6px}
+.entry{width:100%;background:white;color:#506864;text-align:left;font-weight:400;border-radius:0}
+.entry:hover{background:#ecf5ef;filter:none}
+.entry strong{font-size:17px;color:#193434}
+.entry span:last-child{flex-shrink:0;text-transform:capitalize}
+.empty{text-align:center;padding:60px 0}
+.summary{background:#143939;color:white}
+.summary h1{margin-top:12px}
+.summary p{color:#c4d8d5}
+.summary small,.profit{color:#ffd191}
+.summary .row{padding:10px 0;border-bottom:1px solid #315151;font-size:14px}
+.summary button{background:#ffd191;color:#183434;width:100%}
+.profit b{font-size:20px}
+.bubble{white-space:pre-wrap;font-size:14px;margin:12px 0;padding:13px;background:#f3f5f1;border-radius:12px}
+.user{background:#def0e7;margin-left:22px}
+body{overflow-wrap:anywhere}
+.notice{position:sticky;top:8px;z-index:3;background:#fff2d6;border-radius:8px;padding:12px}
+.error,.error-text{background:#ffebe7;color:#9b2d18}
+.login-screen{min-height:100svh;display:grid;place-items:center;background:linear-gradient(160deg,#123536 0 46%,#edf1eb 46%)}
+.login-card{width:min(410px,92%);padding:36px;box-shadow:0 22px 54px #152d3022}
+.login-card button{width:100%;margin-top:10px}
+.login-card p{margin-bottom:25px}
+.preview{max-width:760px;margin:auto}
+.preview .row{margin-bottom:40px}
+@media(max-width:800px){.layout{display:block}.signed-in-as{display:none}.entry{display:grid}.grid{gap:0 10px}main{margin-top:18px}}
+@media(max-width:430px){section:first-child>.grid{grid-template-columns:1fr}.login-card{padding:24px}}
+@media print{.top-nav,.preview .row{display:none}section{border:none;box-shadow:none}body{background:white}}

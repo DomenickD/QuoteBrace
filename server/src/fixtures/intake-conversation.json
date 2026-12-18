@@ -1,0 +1,48 @@
+{
+  "_fixture": true,
+  "_note": "Scripted demo conversation for the sample job used when GEMINI_API_KEY is not set. Advances by turn index, ignoring the literal text the user types.",
+  "defaultMaterialTemplate": {
+    "name": "Shaker bathroom vanity cabinet",
+    "specNotes": "36 in wide, wood shaker style, white finish",
+    "quantityNeeded": 1,
+    "unit": "each",
+    "packSize": 1,
+    "wastePercent": 0
+  },
+  "turns": [
+    {
+      "text": "Hi! Let's build a quote. What's the job, and what are the rough dimensions (with units)?",
+      "functionCall": null
+    },
+    {
+      "text": "Got it - a bathroom vanity install, about 36 x 22 x 34 inches. Any material preferences, and which Lowe's store do you want me to check?",
+      "functionCall": {
+        "jobType": "Bathroom vanity install",
+        "dimensions": { "length": 36, "width": 22, "height": 34, "unit": "in" }
+      }
+    },
+    {
+      "text": "Noted: shaker-style wood vanity, Lowe's on Main St. Now the crew - how many workers, and what's each one's day rate and expected days?",
+      "functionCall": {
+        "materialPreferences": "Shaker-style wood, white finish",
+        "preferredStore": "Lowe's - Main St"
+      }
+    },
+    {
+      "text": "Two workers logged: $400/day lead for 1 day, $200/day helper for 1 day. Any other costs or overhead (permits, disposal, equipment), and what's your target profit margin?",
+      "functionCall": {
+        "crew": [
+          { "name": "Lead", "dayRate": 400, "days": 1 },
+          { "name": "Helper", "dayRate": 200, "days": 1 }
+        ]
+      }
+    },
+    {
+      "text": "Perfect - $50 in other costs and a 25% target margin. I've got everything I need. Use \"Find material prices\" on the vanity cabinet line, confirm or enter a price, and the totals will be ready.",
+      "functionCall": {
+        "otherCosts": 50,
+        "targetMarginPercent": 25
+      }
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "_fixture": true,
+  "_note": "Demo-only grounded search result. Never a real price - see FIXTURE markers and the .invalid source domain.",
+  "candidates": [
+    {
+      "productName": "Project Source 36-in White Shaker Bathroom Vanity Cabinet (FIXTURE DATA)",
+      "sku": "FIXTURE-SKU-10001",
+      "packSize": 1,
+      "unit": "each",
+      "unitPrice": 349.0,
+      "hasSourceLink": true,
+      "sourceUrl": "https://example-fixture.invalid/p/project-source-36-in-white-shaker-vanity/10001",
+      "sourceTitle": "[FIXTURE - NOT A REAL LOWE'S LISTING] Project Source 36-in Vanity Cabinet",
+      "status": "needs_confirmation",
+      "isFixture": true
+    }
+  ]
+}
