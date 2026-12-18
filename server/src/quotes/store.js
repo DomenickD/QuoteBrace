@@ -1,37 +1,48 @@
-const db = require('../db');
+const { pool } = require('../db');
 const { randomUUID } = require('node:crypto');
 
-function save(q) {
+async function save(q) {
   q.updatedAt = new Date().toISOString();
   const previous = q.version || 0;
   q.version = previous + 1;
   const result = previous
-    ? db.prepare("UPDATE quotes SET updated=?, body=? WHERE id=? AND owner=? AND json_extract(body,'$.version')=?")
-        .run(q.updatedAt, JSON.stringify(q), q.id, q.ownerUserId, previous)
-    : db.prepare('INSERT INTO quotes VALUES(?,?,?,?)').run(q.id,q.ownerUserId,q.updatedAt,JSON.stringify(q));
-  if (!result.changes) throw Object.assign(new Error(), {status:409, publicMessage:'Quote changed elsewhere. Reopen it before editing.'});
+    ? await pool.query(
+        `UPDATE quotes SET updated=$1, body=$2 WHERE id=$3 AND owner=$4 AND (body->>'version')::int=$5`,
+        [q.updatedAt, JSON.stringify(q), q.id, q.ownerUserId, previous])
+    : await pool.query('INSERT INTO quotes VALUES($1,$2,$3,$4)',
+        [q.id, q.ownerUserId, q.updatedAt, JSON.stringify(q)]);
+  if (!result.rowCount) throw Object.assign(new Error(), {status:409, publicMessage:'Quote changed elsewhere. Reopen it before editing.'});
   return q;
 }
 
-function get(id) {
-  const row = db.prepare('SELECT body FROM quotes WHERE id=?').get(id);
-  return row ? JSON.parse(row.body) : null;
+async function get(id) {
+  const { rows } = await pool.query('SELECT body FROM quotes WHERE id=$1', [id]);
+  return rows[0] ? rows[0].body : null;
 }
 
-function listByOwner(owner) {
-  return db.prepare(`SELECT id, updated AS updatedAt, json_extract(body,'$.customer.name') AS customer,
-    json_extract(body,'$.jobType') AS jobType, json_extract(body,'$.status') AS status
-    FROM quotes WHERE owner=? ORDER BY updated DESC`).all(owner);
+async function listByOwner(owner) {
+  const { rows } = await pool.query(
+    `SELECT id, updated AS "updatedAt", body->'customer'->>'name' AS customer,
+      body->>'jobType' AS "jobType", body->>'status' AS status
+     FROM quotes WHERE owner=$1 ORDER BY updated DESC`, [owner]);
+  return rows;
 }
 
-function workers(owner) {
-  return db.prepare('SELECT id,name,dayRate FROM workers WHERE owner=? ORDER BY name').all(owner);
+async function workers(owner) {
+  const { rows } = await pool.query('SELECT id,name,"dayRate" FROM workers WHERE owner=$1 ORDER BY name', [owner]);
+  return rows;
 }
 
-function saveWorker(owner,name,dayRate) {
-  return db.prepare(`INSERT INTO workers VALUES(?,?,?,?) ON CONFLICT(owner,name)
-    DO UPDATE SET dayRate=excluded.dayRate RETURNING id,name,dayRate`).get(randomUUID(),owner,name,dayRate);
+async function saveWorker(owner,name,dayRate) {
+  const { rows } = await pool.query(
+    `INSERT INTO workers VALUES($1,$2,$3,$4) ON CONFLICT(owner,name)
+     DO UPDATE SET "dayRate"=excluded."dayRate" RETURNING id,name,"dayRate"`,
+    [randomUUID(), owner, name, dayRate]);
+  return rows[0];
 }
 
-module.exports = { save, get, listByOwner, workers, saveWorker,
-  remove: id => db.prepare('DELETE FROM quotes WHERE id=?').run(id) };
+async function remove(id) {
+  await pool.query('DELETE FROM quotes WHERE id=$1', [id]);
+}
+
+module.exports = { save, get, listByOwner, workers, saveWorker, remove };

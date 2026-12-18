@@ -32,11 +32,13 @@ router.post('/logout', (req, res) => {
   });
 });
 
-router.get('/me', (req, res) => {
-  const userId = req.session && req.session.userId;
-  const user = userId ? findById(userId) : null;
-  if (!user) return res.status(401).json({ error: 'Not signed in.' });
-  res.json(toPublicUser(user));
+router.get('/me', async (req, res, next) => {
+  try {
+    const userId = req.session && req.session.userId;
+    const user = userId ? await findById(userId) : null;
+    if (!user) return res.status(401).json({ error: 'Not signed in.' });
+    res.json(toPublicUser(user));
+  } catch (err) { next(err); }
 });
 
 module.exports = router;

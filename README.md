@@ -1,10 +1,10 @@
 # QuoteBrace
 
-Private contractor estimates with React, Express and SQLite. Run from the repository root on Node 22.13+ or Node 24.
+Private contractor estimates with React, Express and Postgres. Run from the repository root on Node 22.13+ or Node 24.
 
 ## Local setup
 
-1. Run `npm ci`. Copy .env.example to .env if needed. Generate SESSION_SECRET using the command in the example. Set SEED_USERNAME and a unique SEED_PASSWORD. The user is created on first start. Changing the seed later does not reset the password.
+1. Run `npm ci`. Copy .env.example to .env if needed. Set DATABASE_URL to a reachable Postgres instance (tables are created automatically on first start). Generate SESSION_SECRET using the command in the example. Set SEED_USERNAME and a unique SEED_PASSWORD. The user is created on first start. Changing the seed later does not reset the password.
 2. Set GEMINI_API_KEY in the server environment for planning, chat and price lookup. Use GEMINI_MODEL=gemini-3.5-flash or another model supporting structured responses and Google Search. Restart after changes. Manual estimates work without a key.
 3. Run `npm run dev:server` and `npm run dev:client` in separate terminals. Visit http://localhost:5173. Run `npm test` and `npm run build` before deploying.
 
@@ -24,6 +24,8 @@ Save drafts before leaving. Finalize to print the customer view. Editing a final
 
 Deploy the repository root as one service with one replica. Use `npm run build`, `npm start` and health check /api/health. Install development dependencies during build. Set NODE_ENV=production and use Railway's PORT and HTTPS domain.
 
-Attach a [persistent volume](https://docs.railway.com/volumes) at /data and set DATA_DIR=/data. Back up the volume. It holds quotes.sqlite (users, workers, quotes and chat) and session files. Legacy users.json is imported when the users table is empty. Avoid committing any data files.
+Provision a Postgres database on Railway and set DATABASE_URL on this service to its connection string (a variable reference such as `${{Postgres.DATABASE_URL}}` works). Users, workers, quotes and chat history live there; tables are created automatically on first start.
+
+Attach a [persistent volume](https://docs.railway.com/volumes) at /data and set DATA_DIR=/data. Back up the volume. It holds session files only. Avoid committing any data files.
 
 Set a fresh random SESSION_SECRET and the Gemini variables in Railway. Seed the owner with a unique password of at least 15 characters and at most 72 UTF-8 bytes. Remove both seed variables after verifying sign-in. There is no public registration. Production cookies require HTTPS.

@@ -3,6 +3,15 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
+
+if (!process.env.DATABASE_URL) {
+  throw new Error('DATABASE_URL must point at a reachable Postgres instance to run tests.');
+}
+const TEST_SCHEMA = `test_${crypto.randomUUID().replace(/-/g,'')}`;
+const dbUrl = new URL(process.env.DATABASE_URL);
+dbUrl.searchParams.set('options', `-c search_path=${TEST_SCHEMA},public`);
+process.env.DATABASE_URL = dbUrl.toString();
 
 const TEST_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'quotebrace-test-'));
 process.env.DATA_DIR = TEST_DATA_DIR;
@@ -14,6 +23,7 @@ delete process.env.GEMINI_API_KEY; // force fixture mode for this test run
 
 const { createApp } = require('../src/app');
 const { ensureSeedUser } = require('../src/auth/users');
+const { pool, migrate } = require('../src/db');
 
 let server;
 let baseUrl;
@@ -27,7 +37,9 @@ function authedFetch(urlPath, options = {}) {
 }
 
 before(async () => {
-  ensureSeedUser();
+  await pool.query(`CREATE SCHEMA "${TEST_SCHEMA}"`);
+  await migrate();
+  await ensureSeedUser();
   const app = createApp();
   server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
@@ -44,7 +56,8 @@ before(async () => {
 
 after(async () => {
   await new Promise((resolve) => server.close(resolve));
-  require('../src/db').close();
+  await pool.query(`DROP SCHEMA "${TEST_SCHEMA}" CASCADE`);
+  await pool.end();
   fs.rmSync(TEST_DATA_DIR, { recursive: true, force: true });
 });
 
@@ -144,9 +157,8 @@ test('saved workers, buffered costs, edit conflicts, reopening and persistence',
   const reopened=await request(path+'/reopen');
   const edited=await request(path,{...reopened,dimensions:'10 ft'},'PUT');
   assert.equal(edited.crew[0].dayRate,300);
-  const second=new (require('node:sqlite').DatabaseSync)(require('path').join(TEST_DATA_DIR,'quotes.sqlite'),{readOnly:true});
-  const loaded=JSON.parse(second.prepare('SELECT body FROM quotes WHERE id=?').get(q.id).body);
-  second.close();
+  const { rows } = await pool.query('SELECT body FROM quotes WHERE id=$1', [q.id]);
+  const loaded = rows[0].body;
   assert.equal(loaded.dimensions,'10 ft');
   assert.deepEqual(loaded.customer,q.customer);
 });
