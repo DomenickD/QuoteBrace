@@ -35,15 +35,18 @@ async function listByOwner(owner) {
 }
 
 async function workers(owner) {
-  const { rows } = await pool.query('SELECT id,name,"dayRate" FROM workers WHERE owner=$1 ORDER BY name', [owner]);
+  const { rows } = await pool.query(
+    'SELECT id,name,"dayRate","payType","hoursPerDay" FROM workers WHERE owner=$1 ORDER BY name', [owner]);
   return rows;
 }
 
-async function saveWorker(owner,name,dayRate) {
+async function saveWorker(owner,name,dayRate,payType='daily',hoursPerDay=8) {
   const { rows } = await pool.query(
-    `INSERT INTO workers VALUES($1,$2,$3,$4) ON CONFLICT(owner,name)
-     DO UPDATE SET "dayRate"=excluded."dayRate" RETURNING id,name,"dayRate"`,
-    [randomUUID(), owner, name, dayRate]);
+    `INSERT INTO workers(id,owner,name,"dayRate","payType","hoursPerDay") VALUES($1,$2,$3,$4,$5,$6)
+     ON CONFLICT(owner,name)
+     DO UPDATE SET "dayRate"=excluded."dayRate","payType"=excluded."payType","hoursPerDay"=excluded."hoursPerDay"
+     RETURNING id,name,"dayRate","payType","hoursPerDay"`,
+    [randomUUID(), owner, name, dayRate, payType, hoursPerDay]);
   return rows[0];
 }
 

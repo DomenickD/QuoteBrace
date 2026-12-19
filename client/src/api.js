@@ -36,11 +36,16 @@ export const api = {
   deleteQuote: (id,version) => request(`/quotes/${id}`, { method: 'DELETE', body:JSON.stringify({version}) }),
   settings: () => request('/quotes/settings'),
   worker: data => request('/quotes/workers',{method:'POST',body:JSON.stringify(data)}),
+  businessProfile: data => request('/quotes/business-profile',{method:'POST',body:JSON.stringify(data)}),
   save: q => request('/quotes/'+q.id,{method:'PUT',body:JSON.stringify({
     ...q,receipts:undefined,purchased:undefined,actual:undefined,invoices:undefined,chatHistory:undefined,materials:q.materials.map(({searchCandidates,searchReport,...m})=>m)
   })}),
   chat: (id,message,plan) => request('/quotes/'+id+'/chat',{method:'POST',body:JSON.stringify({message,plan})}),
-  invoice: (id,data) => request('/quotes/'+id+'/invoice',{method:'POST',body:JSON.stringify(data)}),
+  listInvoices: id => request(`/quotes/${id}/invoices`),
+  createInvoiceDraft: (id,version) => request(`/quotes/${id}/invoices`,{method:'POST',body:JSON.stringify({version})}),
+  updateInvoiceDraft: (id,invoiceId,patch) => request(`/quotes/${id}/invoices/${invoiceId}`,{method:'PATCH',body:JSON.stringify(patch)}),
+  issueInvoice: (id,invoiceId) => request(`/quotes/${id}/invoices/${invoiceId}/issue`,{method:'POST'}),
+  deleteInvoiceDraft: (id,invoiceId) => request(`/quotes/${id}/invoices/${invoiceId}`,{method:'DELETE'}),
   intakeChat: (id,message,version) => request('/quotes/'+id+'/intake-chat',{method:'POST',body:JSON.stringify({message,version})}),
   reopen: id => request('/quotes/'+id+'/reopen',{method:'POST'}),
   searchMaterialPrice: (id, materialId) => request(`/quotes/${id}/materials/${materialId}/search`, { method: 'POST' }),

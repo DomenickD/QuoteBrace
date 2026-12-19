@@ -37,6 +37,24 @@ describe('materialLineTotal (waste + pack rounding combined)', () => {
   });
 });
 
+describe('crewMemberCost (daily / hourly / weekly pay types)', () => {
+  test('daily: dayRate x days (default pay type)', () => {
+    assert.equal(calc.crewMemberCost({ dayRate: 300, days: 2 }), 600);
+  });
+
+  test('hourly: dayRate x hoursPerDay x days', () => {
+    assert.equal(calc.crewMemberCost({ payType: 'hourly', dayRate: 20, hoursPerDay: 8, days: 3 }), 480);
+  });
+
+  test('hourly: defaults hoursPerDay to 8 when omitted', () => {
+    assert.equal(calc.crewMemberCost({ payType: 'hourly', dayRate: 20, days: 3 }), 480);
+  });
+
+  test('weekly: dayRate x (days / 5), prorated, no rounding to whole weeks', () => {
+    assert.equal(calc.crewMemberCost({ payType: 'weekly', dayRate: 1000, days: 3 }), 600);
+  });
+});
+
 describe('crewTotal (mixed day rates)', () => {
   test('sums dayRate x days across workers with different rates', () => {
     const total = calc.crewTotal([
@@ -132,6 +150,25 @@ describe('validateReadyToFinalize (missing/unconfirmed prices block finalize)', 
     const { ready, errors } = calc.validateReadyToFinalize(quote);
     assert.equal(ready, false);
     assert.ok(errors.some((e) => e.includes('Helper')));
+  });
+});
+
+describe('allocateAmounts (deterministic customer-facing line allocation)', () => {
+  test('sums exactly to the total cent, even with an odd split across unequal weights', () => {
+    const amounts = calc.allocateAmounts([1, 1, 1], 100);
+    const sum = calc.round2(amounts.reduce((a, b) => a + b, 0));
+    assert.equal(sum, 100);
+    assert.deepEqual(amounts.sort(), [33.33, 33.33, 33.34].sort());
+  });
+
+  test('falls back to an even split when all weights are zero', () => {
+    const amounts = calc.allocateAmounts([0, 0, 0], 10);
+    assert.equal(calc.round2(amounts.reduce((a, b) => a + b, 0)), 10);
+  });
+
+  test('is deterministic for the same input', () => {
+    const weights = [120.5, 30, 45.25];
+    assert.deepEqual(calc.allocateAmounts(weights, 999.99), calc.allocateAmounts(weights, 999.99));
   });
 });
 

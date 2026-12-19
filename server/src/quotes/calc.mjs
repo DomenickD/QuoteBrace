@@ -29,8 +29,15 @@ function materialsTotal(materials) {
   return round2(materials.reduce((sum, m) => sum + materialLineTotal(m).lineTotal, 0));
 }
 
+// "dayRate" is the rate per unit implied by payType (per day/hour/week).
+function crewMemberCost({ payType = 'daily', dayRate, hoursPerDay = 8, days }) {
+  if (payType === 'hourly') return dayRate * (hoursPerDay || 8) * days;
+  if (payType === 'weekly') return dayRate * (days / 5);
+  return dayRate * days;
+}
+
 function crewTotal(crew) {
-  return round2(crew.reduce((sum, c) => sum + c.dayRate * c.days, 0));
+  return round2(crew.reduce((sum, c) => sum + crewMemberCost(c), 0));
 }
 
 function estimatedCost(materialsTotalValue, crewTotalValue, otherCosts) {
@@ -71,6 +78,9 @@ function validateReadyToFinalize(quote) {
       if (c.dayRate == null || c.days == null) {
         errors.push(`Crew member "${c.name}" is missing a day rate or days.`);
       }
+      if (c.payType && !['daily', 'hourly', 'weekly'].includes(c.payType)) {
+        errors.push(`Crew member "${c.name}" has an unknown pay type.`);
+      }
     }
   }
 
@@ -85,6 +95,25 @@ function validateReadyToFinalize(quote) {
   }
 
   return { ready: errors.length === 0, errors };
+}
+
+// Splits `total` across `weights` using the largest-remainder method in integer
+// cents, so the result always sums exactly to `total` and never needs a fixup line.
+function allocateAmounts(weights, total) {
+  const cents = Math.round(total * 100);
+  const weightSum = weights.reduce((s, w) => s + w, 0);
+  if (!weightSum) {
+    const each = Math.floor(cents / weights.length);
+    const amounts = weights.map(() => each);
+    for (let i = 0; i < cents - each * weights.length; i++) amounts[i] += 1;
+    return amounts.map(c => round2(c / 100));
+  }
+  const raw = weights.map(w => cents * w / weightSum);
+  const floors = raw.map(Math.floor);
+  const remainder = cents - floors.reduce((a, b) => a + b, 0);
+  const order = raw.map((r, i) => ({ i, frac: r - floors[i] })).sort((a, b) => b.frac - a.frac);
+  for (let k = 0; k < remainder; k++) floors[order[k].i] += 1;
+  return floors.map(c => round2(c / 100));
 }
 
 function computeTotals(quote) {
@@ -113,10 +142,12 @@ export {
   roundUpToPacks,
   materialLineTotal,
   materialsTotal,
+  crewMemberCost,
   crewTotal,
   estimatedCost,
   preTaxQuote,
   estimatedProfit,
   validateReadyToFinalize,
   computeTotals,
+  allocateAmounts,
 };

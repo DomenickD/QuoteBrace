@@ -109,7 +109,8 @@ function updateDraft(q,data,workers,catalog=[]) {
     const worker = workers.find(w=>w.id===c.id);
     check(worker && !seen.has(c.id),'Select each saved worker only once.');
     seen.add(c.id);
-    return {id:worker.id,name:worker.name,dayRate:number(c.dayRate,0.01),days:q.baseDays+q.bufferDays};
+    return {id:worker.id,name:worker.name,payType:worker.payType,hoursPerDay:worker.hoursPerDay,
+      dayRate:number(c.dayRate,0.01),days:q.baseDays+q.bufferDays};
   });
   q.materials = data.materials.map(item => {
     const old = q.materials.find(m=>m.id===item.id);

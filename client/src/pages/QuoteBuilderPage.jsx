@@ -3,8 +3,9 @@ import {LibraryTools,Calculator,Basket,PricePicker} from '../components/Estimato
 import {JobPanel,Capture} from '../components/FieldTools.jsx';
 import {starterFor} from '../components/Starter';
 import {Comparison,ChangeNotice,PriceSheet} from '../components/PriceBook';
+import InvoiceEditor from '../components/InvoiceEditor.jsx';
 import { api } from '../api.js';
-import { computeTotals, materialLineTotal } from '../../../server/src/quotes/calc.mjs';
+import { computeTotals, materialLineTotal, crewMemberCost } from '../../../server/src/quotes/calc.mjs';
 
 const money = n => n == null ? '—' : n.toLocaleString('en-US',{style:'currency',currency:'USD'});
 const shortName = name => {
@@ -101,7 +102,6 @@ export default function QuoteBuilderPage() {
   const [filter,setFilter]=useState('');
   const [intakeMsg,setIntakeMsg]=useState('');
   const [intakeOpen,setIntakeOpen]=useState(false);
-  const [billing,setBilling]=useState(null);
   const [collapsed,setCollapsed]=useState(false);
   const addWorkerRef=useRef(null);
   const {workers,live}=settings;
@@ -142,7 +142,7 @@ export default function QuoteBuilderPage() {
       const data=await request();
       await refresh();show(0);
       saved(data);
-      setBilling(null); setProposal(null); setWorker({}); setMessage(''); setIntakeMsg('');
+      setProposal(null); setWorker({}); setMessage(''); setIntakeMsg('');
       setIntakeOpen(!data.jobType);
       window.scrollTo(0,0);
     },'Opening…');
@@ -166,7 +166,8 @@ export default function QuoteBuilderPage() {
 
   const locked=q.status==='finalized';
   const days=(q.baseDays||0)+(q.bufferDays||0);
-  const labor=q.crew.reduce((n,w)=>n+w.dayRate*days,0);
+  const labor=q.crew.reduce((n,w)=>n+crewMemberCost({...w,days}),0);
+  const payUnit={daily:'day',hourly:'hr',weekly:'wk'};
   const totals=computeTotals({...q,crew:q.crew.map(w=>({...w,days}))});
   const toReview=q.materials.filter(m=>m.priceStatus==='needs_confirmation').length;
   const missingPrices=q.materials.filter(m=>!m.unitPrice).length;
@@ -231,35 +232,15 @@ export default function QuoteBuilderPage() {
       show(n=>n+1);
     },'Checking saved prices...');
   }
-  const invoices=q.invoices || [];
-  const current=invoices.find(i=>i.finalizedAt===q.finalizedAt);
-  function issueInvoice(e) {
-    e.preventDefault();
-    run(async()=>{
-      const data=saved(await api.invoice(q.id,{...billing,version:q.version}));
-      setBilling(null);
-      setPreview(data.invoices.at(-1));
-    });
-  }
   if (preview) return <section className="preview">
     <div className="row"><button onClick={()=>setPreview(null)}>Back to quote</button>
       <button onClick={()=>window.print()}>Print / PDF</button></div>
-    {preview.number ? <>
-      <small>{preview.issuer}</small><h1>Invoice {preview.number}</h1>
-      <p>Issued {new Date(preview.generatedAt).toLocaleDateString()}</p>
-      <small>Bill to</small><h2>{preview.customer.name}</h2>
-    </> : <><small>QuoteBrace · Estimate</small><h1>{preview.customer.name}</h1></>}
+    <small>QuoteBrace · Estimate</small><h1>{preview.customer.name}</h1>
     <p>{preview.customer.address}<br/>{preview.customer.email} {preview.customer.phone}</p>
     <h2>{preview.jobType}</h2><p>{preview.dimensions}</p>
     {preview.scopeSummary.map((m,i)=><p key={i}>{m.name} · {m.quantityNeeded} {m.unit}</p>)}
     <hr/>
     <h2>Pre-tax total {money(preview.total)}</h2>
-    {preview.number && <>
-      <p>Includes labor and materials · USD</p>
-      <p>Tax {money(preview.tax)} · Paid {money(preview.paid)}</p>
-      <h2>Balance due {money(preview.balance)}</h2>
-      <p style={{whiteSpace:'pre-wrap'}}>{preview.terms}</p>
-    </>}
   </section>;
 
   return <fieldset disabled={!!busy}>{notice}
@@ -274,35 +255,19 @@ export default function QuoteBuilderPage() {
           if(settings.templates.some(t=>t.toLowerCase()===name.toLowerCase())&&!window.confirm('Replace this template?')) return;
           run(async()=>{await save();await api.post('/'+q.id+'/template',{name});await refresh();window.alert('Saved to templates on the Quotes page.');});
         }}>Save template</button>
-        {!invoices.length && <button className="link danger" onClick={()=>{
+        <button className="link danger" onClick={()=>{
           if (!window.confirm('Permanently delete '+(q.customer.name || 'this quote')+' · '+(q.jobType || 'Untitled job')+'? This includes unsaved changes and cannot be undone.')) return;
           run(async()=>{await api.deleteQuote(q.id,q.version); setDirty(false); await library();},'Deleting quote…');
-        }}>Delete quote</button>}
+        }}>Delete quote</button>
         {dirty && <button className="link" onClick={()=>open(()=>api.getQuote(q.id))}>Discard edits</button>}
         {locked ? <>
-          <button className="secondary" onClick={()=>run(async()=>{saved(await api.reopen(q.id));setBilling(null);})}>Edit quote</button>
-          {!current && !billing && <button onClick={()=>setBilling({issuer:invoices.at(-1)?.issuer||'',tax:0,paid:0,terms:''})}>Create invoice</button>}
+          <button className="secondary" onClick={()=>run(async()=>saved(await api.reopen(q.id)))}>Edit quote</button>
           <button onClick={()=>run(async()=>setPreview(await api.getCustomerView(q.id)),'Opening…')}>Customer view</button>
         </> : <button onClick={()=>run(save)}>Save draft</button>}
       </div>
     </header>
-    {!!invoices.length && <div className="actions">{invoices.map(i=>
-      <button className="secondary" key={i.number} onClick={()=>setPreview(i)}>View invoice {i.number}</button>)}</div>}
     {locked&&<JobPanel key={q.id} {...{q,run,saved,totals,live,refresh}}/>}
-    {locked && billing && <section><form onSubmit={issueInvoice}>
-      <small>Invoice · {q.customer.name}</small>
-      <h2>Quoted work · {money(totals.preTaxQuote)}</h2>
-      <p>{q.jobType}</p>
-      <p>Includes labor and materials. Issuing saves a permanent copy. Review amounts before printing.</p>
-      <Field label="Business name" required maxLength={200} value={billing.issuer} onChange={issuer=>setBilling({...billing,issuer})}/>
-      <div className="grid">
-        <Field label="Tax ($)" type="number" required min="0" step="0.01" value={billing.tax} onChange={tax=>setBilling({...billing,tax})}/>
-        <Field label="Already paid ($)" type="number" required min="0" step="0.01" value={billing.paid} onChange={paid=>setBilling({...billing,paid})}/>
-      </div>
-      <label>Payment terms and contact details<textarea maxLength={500} value={billing.terms} onChange={e=>setBilling({...billing,terms:e.target.value})}/></label>
-      <h2>Balance due {money(totals.preTaxQuote+billing.tax-billing.paid)}</h2>
-      <div className="actions"><button>Issue invoice</button><button type="button" className="secondary" onClick={()=>setBilling(null)}>Cancel</button></div>
-    </form></section>}
+    {locked&&<InvoiceEditor key={'inv_'+q.id} quoteId={q.id} version={q.version} run={run}/>}
     {!locked && live && <section className="intake">
       <div className="row"><div><small>Gemini</small><h2>✦ Fill out with Gemini</h2></div>
         <button className="link" onClick={()=>setIntakeOpen(o=>!o)}>{intakeOpen?'Hide':'Talk to Gemini'}</button></div>
@@ -343,11 +308,20 @@ export default function QuoteBuilderPage() {
           <h2>Add or update worker</h2>
           <p>Use an existing name to update the saved rate and this job.</p>
           <div className="grid"><Field label="Worker name" value={worker.name} onChange={name=>setWorker({...worker,name})}/>
-            <Field label="Daily pay ($)" type="number" value={worker.dayRate} onChange={dayRate=>setWorker({...worker,dayRate})}/></div>
+            <label>Pay type
+              <select value={worker.payType||'daily'} onChange={e=>setWorker({...worker,payType:e.target.value})}>
+                <option value="daily">Daily</option>
+                <option value="hourly">Hourly</option>
+                <option value="weekly">Weekly</option>
+              </select>
+            </label>
+            <Field label={'Pay ($/'+payUnit[worker.payType||'daily']+')'} type="number" value={worker.dayRate} onChange={dayRate=>setWorker({...worker,dayRate})}/>
+            {worker.payType==='hourly' && <Field label="Hours per day" type="number" value={worker.hoursPerDay??8} onChange={hoursPerDay=>setWorker({...worker,hoursPerDay})}/>}
+          </div>
           <div className="row"><button type="button" onClick={saveWorker}>Save & select</button>
             <button type="button" className="link" onClick={()=>addWorkerRef.current?.close()}>Cancel</button></div>
         </dialog>
-        <div className="grid">{q.crew.map(w=><Field key={w.id} label={w.name+' · $/day this job'} type="number" value={w.dayRate}
+        <div className="grid">{q.crew.map(w=><Field key={w.id} label={w.name+' · $/'+payUnit[w.payType||'daily']+' this job'} type="number" value={w.dayRate}
           onChange={dayRate=>change({crew:q.crew.map(c=>c.id===w.id?{...c,dayRate}:c)})}/>)}</div>
         <div className="grid">{field('baseDays','Days without delays','number')}{field('bufferDays','Extra buffer days','number')}</div>
         <p>{+days.toFixed(3)} days per worker · {money(labor)} labor</p>

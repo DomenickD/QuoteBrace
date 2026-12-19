@@ -25,6 +25,7 @@ gemini.runIntakeTurn=async()=>({reply:'Allow for weather',suggestion:{bufferDays
   for (const browser of ['desktop','mobile']) {
     await require('../server/src/auth/users').createUser('autofill'+browser,process.env.SEED_PASSWORD,'Autofill');
     await require('../server/src/auth/users').createUser('starter'+browser,process.env.SEED_PASSWORD,'Empty price book');
+    await require('../server/src/auth/users').createUser('settings'+browser,process.env.SEED_PASSWORD,'Settings Test');
     const user=await require('../server/src/auth/users').createUser('tester'+browser,process.env.SEED_PASSWORD,'Example');
     await require('../server/src/quotes/workshop').recordPrices(user.id,['Forms','Tile','Trim'].map(name=>({
       name,store:'Home Depot',unit:'each',packSize:1,unitPrice:75

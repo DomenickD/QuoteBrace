@@ -11,6 +11,7 @@ async function catalog(owner){
 async function tools(owner){
   const {rows}=await pool.query('SELECT kind,name,body FROM estimating WHERE owner=$1 ORDER BY name',[owner]);
   return {catalog:await catalog(owner),prefs:rows.find(r=>r.kind==='prefs')?.body||{},
+    profile:rows.find(r=>r.kind==='profile'&&r.name==='business')?.body||{},
     templates:rows.filter(r=>r.kind==='template').map(r=>r.name)};
 }
 async function put(owner,kind,name,body){
@@ -20,6 +21,12 @@ async function put(owner,kind,name,body){
 function preferences(data){
   return {store:stores.includes(data.store)?data.store:'',tier:tiers.includes(data.tier)?data.tier:'Standard',
     area:text(data.area||'',100),brands:text(data.brands||'',200)};
+}
+function businessProfile(data){
+  return {businessName:text(data.businessName||'',200), address:text(data.address||'',500),
+    phone:text(data.phone||'',50), email:text(data.email||'',200),
+    website:text(data.website||'',200), license:text(data.license||'',100),
+    defaultTerms:text(data.defaultTerms||'',2000)};
 }
 function template(q){
   const {jobType,dimensions,measurements,calculation,baseDays,bufferDays,crew,otherCosts,targetMarginPercent}=q;
@@ -99,4 +106,4 @@ async function recordPrices(owner,rows){
     })))]);
   return {added:rowCount};
 }
-module.exports={recordPrices,catalog,tools,put,preferences,template,start,price,ledger};
+module.exports={recordPrices,catalog,tools,put,preferences,businessProfile,template,start,price,ledger};

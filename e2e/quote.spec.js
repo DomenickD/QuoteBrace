@@ -22,28 +22,29 @@ test('chat, pricing, payroll, finalization and invoice history',async({page},inf
   await click('Customer view');
   await expect(page.locator('.preview')).toContainText('$900.00');
   await click('Back to quote');
-  await click('Create invoice');
-  await fill('Business name','Example Contracting');
+  await page.request.post('/api/quotes/business-profile',{data:{businessName:'Example Contracting'}});
+  await click('Create invoice draft');
   await fill('Tax ($)','50');
   await fill('Already paid ($)','100');
+  page.once('dialog',d=>d.accept());
   await click('Issue invoice');
-  const preview=page.locator('.preview');
-  await expect(preview).toContainText('Balance due $850.00');
-  await expect(preview).not.toContainText('Test Worker');
-  await expect(page.getByText('Print / PDF')).toBeVisible();
+  const invoiceCard=page.locator('.entry').filter({hasText:'Invoice INV-'});
+  await expect(invoiceCard).toContainText('Balance due $850.00');
+  await expect(invoiceCard).not.toContainText('Test Worker');
+  await expect(invoiceCard.getByRole('link',{name:'Download PDF'})).toBeVisible();
+  await expect(invoiceCard.getByRole('link',{name:'Print'})).toBeVisible();
+  const emailHref=await invoiceCard.getByRole('link',{name:'Open email draft'}).getAttribute('href');
+  expect(emailHref).toContain('Example%20Contracting');
+  expect(decodeURIComponent(emailHref)).toMatch(/Invoice INV-/);
+  await expect(invoiceCard.getByRole('button',{name:'Share invoice'})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
-  await page.emulateMedia({media:'print'});
-  await expect(page.getByText('Print / PDF')).toBeHidden();
-  await page.emulateMedia({media:'screen'});
   await page.reload();
   await fill('Search quotes',customer);
   await page.locator('.entry').first().click();
+  await expect(page.locator('.entry').filter({hasText:'Invoice INV-'})).toContainText('Balance due $850.00');
   await click('Edit quote');
   await fill('Customer name','Changed name');
   await click('Save draft');
-  await page.getByText(/View invoice INV-/).click();
-  await expect(preview).toContainText(customer);
-  await click('Back to quote');
   await click('Sign out');
   await expect(page.getByLabel('Username')).toBeVisible();
 });
@@ -54,7 +55,7 @@ test('manual entry, roster, incomplete schedule, bulk search and discard',async(
   await page.getByLabel('Scope of work').fill('Repair');
   await click('+ Add worker');
   await page.getByLabel('Worker name').fill('Bob Example');
-  await page.getByLabel('Daily pay ($)').fill('100');
+  await page.getByLabel('Pay ($/day)').fill('100');
   await click('Save & select');
   await click('+ Add material');
   await page.getByLabel('Material',{exact:true}).fill('Tile');
@@ -74,6 +75,20 @@ test('manual entry, roster, incomplete schedule, bulk search and discard',async(
   await page.getByLabel('Message Gemini').fill('Any risks?');
   await click('Send message');
   await click('Dismiss');
+});
+
+test('hourly pay type computes labor as rate x hours per day x days',async({page})=>{
+  const click=name=>page.getByRole('button',{name,exact:true}).click();
+  await page.getByLabel('Customer name').fill('Hourly Example');
+  await page.getByLabel('Scope of work').fill('Paint fence');
+  await click('+ Add worker');
+  await page.getByLabel('Worker name').fill('Hourly Worker');
+  await page.getByLabel('Pay type').selectOption('hourly');
+  await page.getByLabel('Pay ($/hr)').fill('20');
+  await page.getByLabel('Hours per day').fill('6');
+  await click('Save & select');
+  await page.getByLabel('Days without delays').fill('2');
+  await expect(page.locator('.summary')).toContainText('$240.00');
 });
 
 test('first intake from a pre-deployment tab works, stale edits stay blocked',async({page})=>{

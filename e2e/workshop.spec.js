@@ -81,7 +81,7 @@ test('preferences, receipt, shopping, actual profit, template, catalog and dupli
   await fill('Days without delays','2');
   await press('+ Add worker');
   await fill('Worker name','Reader');
-  await fill('Daily pay ($)','100');
+  await fill('Pay ($/day)','100');
   await press('Save & select');
   await press('+ Add material');
   await fill('Material','Sink fitting');

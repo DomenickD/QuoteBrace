@@ -2,6 +2,8 @@ const express = require('express');
 const { blankMaterial,validateMaterial,updateDraft, check, text, number, assumptions } = require('./model');
 const store = require('./store');
 const workshop = require('./workshop');
+const invoices = require('./invoices');
+const { renderInvoicePdf } = require('./pdf');
 const calc = require('./calc.mjs');
 const gemini = require('../gemini/client');
 const {choices,key} = require('./estimate.mjs');
@@ -31,10 +33,13 @@ router.post('/', asyncHandler(async (req,res) => {
 }));
 router.get('/', asyncHandler(async (req,res) => res.json(await store.listByOwner(req.user.id))));
 router.get('/settings', asyncHandler(async (req,res) => res.json({workers:await store.workers(req.user.id), ...await workshop.tools(req.user.id), live:!gemini.isUsingFixtures()})));
+const PAY_TYPES = ['daily','hourly','weekly'];
 router.post('/workers', asyncHandler(async (req,res) => {
   const name = text(req.body.name,100);
   check(name,'Enter a worker name.');
-  res.json(await store.saveWorker(req.user.id,name,number(req.body.dayRate,0.01)));
+  const payType = PAY_TYPES.includes(req.body.payType) ? req.body.payType : 'daily';
+  const hoursPerDay = number(req.body.hoursPerDay ?? 8,0.01,24);
+  res.json(await store.saveWorker(req.user.id,name,number(req.body.dayRate,0.01),payType,hoursPerDay));
 }));
 
 router.post('/prices',asyncHandler(async(req,res)=>{
@@ -44,6 +49,11 @@ router.post('/preferences',asyncHandler(async(req,res)=>{
   const prefs=workshop.preferences(req.body);
   await workshop.put(req.user.id,'prefs','defaults',prefs);
   res.json(prefs);
+}));
+router.post('/business-profile',asyncHandler(async(req,res)=>{
+  const profile=workshop.businessProfile(req.body);
+  await workshop.put(req.user.id,'profile','business',profile);
+  res.json(profile);
 }));
 router.post('/:id/template',asyncHandler(async(req,res)=>{
   const q=await loadOwnedQuote(req,res);
@@ -102,7 +112,8 @@ router.get('/:id', asyncHandler(async (req, res) => {
 router.delete('/:id', asyncHandler(async (req, res) => {
   const quote = await loadOwnedQuote(req, res);
   if (!quote) return;
-  check(!quote.invoices?.length,'Quotes with invoices cannot be deleted.',409);
+  const hasInvoices = quote.invoices?.length || (await invoices.listForQuote(req.user.id, quote.id)).length;
+  check(!hasInvoices,'Quotes with invoices cannot be deleted.',409);
   check(req.body?.version===quote.version,'This quote changed. Reload before deleting.',409);
   await store.remove(quote);
   res.json({ ok: true });
@@ -245,9 +256,11 @@ router.patch('/:id/crew', asyncHandler(async (req, res) => {
   if (quote.status === 'finalized') return res.status(409).json({ error: 'Quote is finalized.' });
   const { crew } = req.body || {};
   if (!Array.isArray(crew)) return res.status(400).json({ error: 'crew must be an array.' });
-  const members = crew.map(c=>({name:text(c.name,100),dayRate:number(c.dayRate,0.01),days:number(c.days,0.01,7300)}));
+  const members = crew.map(c=>({name:text(c.name,100),dayRate:number(c.dayRate,0.01),days:number(c.days,0.01,7300),
+    payType:PAY_TYPES.includes(c.payType)?c.payType:'daily',hoursPerDay:number(c.hoursPerDay ?? 8,0.01,24)}));
   check(members.every(c=>c.name) && new Set(members.map(c=>c.name.toLowerCase())).size===members.length);
-  quote.crew = await Promise.all(members.map(async c=>({...await store.saveWorker(req.user.id,c.name,c.dayRate),days:c.days})));
+  quote.crew = await Promise.all(members.map(async c=>
+    ({...await store.saveWorker(req.user.id,c.name,c.dayRate,c.payType,c.hoursPerDay),days:c.days})));
   if (members.length) {
     quote.baseDays = members[0].days;
     quote.bufferDays = 0;
@@ -304,25 +317,107 @@ function customerDocument(quote,totals) {
   };
 }
 
-router.post('/:id/invoice', asyncHandler(async (req,res)=>{
+// Strips invoice metadata columns, leaving just the document stored as the
+// invoices table's JSONB body (customer/scope/tax/terms/etc).
+function invoiceBody(invoice) {
+  const {id,quoteId,quoteRevision,invoiceNumber,status,totalAmount,createdAt,issuedAt,legacy,...body} = invoice;
+  return body;
+}
+
+router.post('/:id/invoices', asyncHandler(async (req,res) => {
   const q = await loadOwnedQuote(req,res);
   if (!q) return;
   check(q.status==='finalized' && req.body.version===q.version,'Open the latest finalized quote first.',409);
   const totals = calc.computeTotals(q);
   check(totals.readyToFinalize.ready,'Review the quote before invoicing.',409);
-  q.invoices ||= [];
-  check(!q.invoices.some(i=>i.finalizedAt===q.finalizedAt),'Already invoiced.',409);
-  const issuer = text(req.body.issuer,200);
-  check(issuer,'Enter your business name.');
-  const terms = text(req.body.terms,500);
+  check(!(q.invoices||[]).some(i=>i.finalizedAt===q.finalizedAt),'Already invoiced.',409);
+  const existing = await invoices.listForQuote(req.user.id, q.id);
+  check(!existing.some(i=>i.status==='issued' && i.quoteRevision===String(q.finalizedAt)),'Already invoiced.',409);
+  const profile = (await workshop.tools(req.user.id)).profile || {};
+  const doc = customerDocument(q,totals);
+  const amounts = calc.allocateAmounts(q.materials.map(m=>calc.materialLineTotal(m).lineTotal), totals.preTaxQuote);
+  doc.scopeSummary = doc.scopeSummary.map((line,i)=>({...line,amount:amounts[i]}));
+  const body = {...doc, tax:0, paid:0, balance:totals.preTaxQuote, terms:profile.defaultTerms||'', businessProfile:profile};
+  const created = await invoices.createDraft(req.user.id, q.id, String(q.finalizedAt), body, totals.preTaxQuote);
+  res.status(201).json(created);
+}));
+
+// Pre-migration quotes still carry invoices embedded in their own JSONB body.
+// Synthesize read-only records in the new shape so they stay visible/downloadable
+// without a backfill; tagged legacy:true so the client hides Edit/Issue actions.
+function legacyInvoicesFor(q) {
+  return (q.invoices||[]).map(i => ({
+    id:'legacy_'+i.number, quoteId:q.id, quoteRevision:i.finalizedAt, invoiceNumber:i.number,
+    status:'issued', totalAmount:calc.round2(i.total+i.tax), createdAt:i.generatedAt, issuedAt:i.generatedAt,
+    legacy:true, customer:i.customer, jobType:i.jobType, dimensions:i.dimensions,
+    scopeSummary:i.scopeSummary, total:i.total, tax:i.tax, paid:i.paid, balance:i.balance, terms:i.terms,
+    businessProfile:{businessName:i.issuer}, generatedAt:i.generatedAt,
+  }));
+}
+
+router.get('/:id/invoices', asyncHandler(async (req,res) => {
+  const q = await loadOwnedQuote(req,res);
+  if (!q) return;
+  const list = await invoices.listForQuote(req.user.id, q.id);
+  res.json(list.length ? list : legacyInvoicesFor(q));
+}));
+
+router.get('/:id/invoices/:invoiceId', asyncHandler(async (req,res) => {
+  const q = await loadOwnedQuote(req,res);
+  if (!q) return;
+  const invoice = await invoices.get(req.user.id, req.params.invoiceId);
+  if (!invoice || invoice.quoteId!==q.id) return res.status(404).json({ error: 'Invoice not found.' });
+  res.json(invoice);
+}));
+
+router.patch('/:id/invoices/:invoiceId', asyncHandler(async (req,res) => {
+  const q = await loadOwnedQuote(req,res);
+  if (!q) return;
+  const invoice = await invoices.get(req.user.id, req.params.invoiceId);
+  if (!invoice || invoice.quoteId!==q.id) return res.status(404).json({ error: 'Invoice not found.' });
+  check(invoice.status==='draft','Only draft invoices can be edited.',409);
   const tax = number(req.body.tax,0);
-  const total = calc.round2(totals.preTaxQuote + tax);
+  const total = calc.round2(invoice.total + tax);
   const paid = number(req.body.paid,0,total);
   check(tax===calc.round2(tax) && paid===calc.round2(paid),'Enter amounts to the nearest cent.');
-  q.invoices.push({...customerDocument(q,totals), issuer, terms, tax, paid,
-    balance:calc.round2(total-paid), finalizedAt:q.finalizedAt,
-    number:'INV-'+require('node:crypto').randomUUID().slice(0,13).toUpperCase()});
-  res.status(201).json(await store.save(q));
+  const terms = text(req.body.terms || '',500);
+  const body = {...invoiceBody(invoice), tax, paid, terms, balance:calc.round2(total-paid)};
+  res.json(await invoices.updateDraft(req.user.id, invoice.id, body, total));
+}));
+
+router.post('/:id/invoices/:invoiceId/issue', asyncHandler(async (req,res) => {
+  const q = await loadOwnedQuote(req,res);
+  if (!q) return;
+  const invoice = await invoices.get(req.user.id, req.params.invoiceId);
+  if (!invoice || invoice.quoteId!==q.id) return res.status(404).json({ error: 'Invoice not found.' });
+  check(invoice.status==='draft','Already issued.',409);
+  check(invoice.businessProfile?.businessName,'Set your business name in Settings before issuing.');
+  res.status(201).json(await invoices.issue(req.user.id, invoice.id, invoiceBody(invoice), invoice.totalAmount));
+}));
+
+router.delete('/:id/invoices/:invoiceId', asyncHandler(async (req,res) => {
+  const q = await loadOwnedQuote(req,res);
+  if (!q) return;
+  const invoice = await invoices.get(req.user.id, req.params.invoiceId);
+  if (!invoice || invoice.quoteId!==q.id) return res.status(404).json({ error: 'Invoice not found.' });
+  await invoices.removeDraft(req.user.id, invoice.id);
+  res.json({ ok: true });
+}));
+
+router.get('/:id/invoices/:invoiceId/pdf', asyncHandler(async (req,res) => {
+  const q = await loadOwnedQuote(req,res);
+  if (!q) return;
+  let invoice = await invoices.get(req.user.id, req.params.invoiceId);
+  if (invoice && invoice.quoteId!==q.id) invoice = null;
+  if (!invoice) invoice = legacyInvoicesFor(q).find(i=>i.id===req.params.invoiceId) || null;
+  if (!invoice) return res.status(404).json({ error: 'Invoice not found.' });
+  const filename = (invoice.invoiceNumber || 'draft-invoice').replace(/[^a-zA-Z0-9.-]/g,'_') + '.pdf';
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `inline; filename="${filename}"`,
+    'Cache-Control': 'private, no-store',
+  });
+  renderInvoicePdf(invoice).pipe(res);
 }));
 
 module.exports = router;
