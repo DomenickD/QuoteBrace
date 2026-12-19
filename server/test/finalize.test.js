@@ -23,11 +23,16 @@ let server;
 let baseUrl;
 let cookie;
 
-function authedFetch(urlPath, options = {}) {
-  return fetch(`${baseUrl}${urlPath}`, {
+// The HTTP client can receive the full body before express-session finishes
+// its file rename. Wait for server-side completion before reusing this cookie.
+async function authedFetch(urlPath, options = {}) {
+  const finished=new Promise(resolve=>server.prependOnceListener('request',(_,res)=>res.once('finish',resolve)));
+  const response=await fetch(`${baseUrl}${urlPath}`, {
     ...options,
     headers: { 'content-type': 'application/json', cookie, ...(options.headers || {}) },
   });
+  await finished;
+  return response;
 }
 
 before(async () => {
@@ -140,7 +145,7 @@ test('saved workers, buffered costs, edit conflicts, reopening and persistence',
   const draft=await request(path,q,'PUT');
   await request(path,q,'PUT',409);
   await request(path+'/chat',{message:'Hello'},'POST',503);
-  await request(path+'/materials/'+draft.materials[0].id+'/search',{},'POST',503);
+  assert.equal((await request(path+'/materials/'+draft.materials[0].id+'/search',{},'POST',200)).source,'catalog');
   await request('/workers',{name:'Lee',dayRate:500});
   const totals=await (await authedFetch('/api/quotes'+path+'/totals')).json();
   assert.equal(totals.crewTotal,750);
@@ -190,4 +195,27 @@ test('private catalog, templates and receipt data cannot cross account boundarie
   await store.save(q);
   await assert.rejects(store.save(old,[{id:crypto.randomUUID(),date:new Date().toISOString()}]),{status:409});
   assert.equal((await workshop.catalog(owner.id)).length,0);
+});
+
+test('free price imports validate the whole batch, isolate owners and ignore repeat submissions',async()=>{
+  const row={store:'Home Depot',name:'Handle',unit:'each',packSize:1,unitPrice:5,sku:'001',
+    url:'https://www.homedepot.com/p/handle/1',area:'90210'};
+  const submit=rows=>authedFetch('/api/quotes/prices',{method:'POST',body:JSON.stringify({rows})});
+  const prices=async()=>(await (await authedFetch('/api/quotes/settings')).json()).catalog.filter(p=>p.sku==='001');
+  for(const bad of [{url:'https://www.lowes.com/p/1'},{url:'https://homedepot.com.example.org/'},
+    {date:'2025-02-30'},{unitPrice:0},{packSize:0},{store:'Elsewhere'},{tier:'Unknown'}]){
+    assert.equal((await submit([row,{...row,sku:'002',...bad}])).status,400);
+  }
+  assert.equal((await submit([row,row])).status,400);
+  assert.deepEqual(await prices(),[]);
+  assert.deepEqual(await (await submit([row])).json(),{added:1});
+  assert.deepEqual(await (await submit([row])).json(),{added:0});
+  assert.deepEqual(await (await submit([{...row,unitPrice:6}])).json(),{added:1});
+  const history=await prices();
+  assert.deepEqual(history.map(p=>p.unitPrice),[6,5]);
+  assert.equal(history[0].sourceUrl,row.url);
+  const user=await require('../src/auth/users').createUser('booktest','testpassword','Other');
+  const workshop=require('../src/quotes/workshop');
+  assert.deepEqual(await workshop.catalog(user.id),[]);
+  assert.deepEqual(await workshop.recordPrices(user.id,[row]),{added:1});
 });

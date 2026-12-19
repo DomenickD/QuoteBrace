@@ -13,14 +13,13 @@ gemini.runFullIntakeTurn=async({userMessage})=>userMessage==='Slab calculator'
   jobType:'Concrete slab',dimensions:'10 x 10 ft',baseDays:1,
   crew:[{name:'Test Worker',dayRate:300}],materials:[blankMaterial({name:'Forms'})]}});
 gemini.runIntakeTurn=async()=>({reply:'Allow for weather',suggestion:{bufferDays:1,materials:[]}});
-gemini.searchMaterialPrice=async({material})=>material.name==='Concrete'
-  ? {report:[{store:'Home Depot',status:'Search quota reached'}],candidates:[]}
-  : ({report:[{store:'Home Depot',status:'Found'}],
-  candidates:[{store:'Home Depot',productName:'Forms',sourceTitle:'Forms',sourceUrl:'https://homedepot.com/',unitPrice:75}]});
 (async()=>{
   await require('../server/src/db').migrate();
   for (const browser of ['desktop','mobile']) {
-    await require('../server/src/auth/users').createUser('tester'+browser,process.env.SEED_PASSWORD,'Example');
+    const user=await require('../server/src/auth/users').createUser('tester'+browser,process.env.SEED_PASSWORD,'Example');
+    await require('../server/src/quotes/workshop').recordPrices(user.id,['Forms','Tile','Trim'].map(name=>({
+      name,store:'Home Depot',unit:'each',packSize:1,unitPrice:75
+    })));
   }
   const app=express();
   app.use(express.static('client/dist'));

@@ -1,17 +1,8 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {api} from '../api';
-import {stores} from '../../../server/src/quotes/estimate.mjs';
+import {stores,storeLink} from '../../../server/src/quotes/estimate.mjs';
 import {materialLineTotal,round2} from '../../../server/src/quotes/calc.mjs';
 import {Num,Pick,money} from './Estimator';
-
-function buyLink(m){
-  const query=encodeURIComponent([m.brand,m.name,m.specNotes].filter(Boolean).join(' '));
-  return m.sourceUrl || [
-    'https://www.lowes.com/search?searchTerm=',
-    'https://www.homedepot.com/s/',
-    'https://www.google.com/search?q=site%3Amobilehomedepot.net%20'
-  ][stores.indexOf(m.store)]+query;
-}
 
 function Scan({q,kind,run,review}){
   const input=useRef();
@@ -95,7 +86,7 @@ export function JobPanel({q,run,saved,totals,live,refresh}){
           {lines.map(m=><div key={m.id}>
             <label className="check"><input type="checkbox" checked={!!q.purchased?.[m.id]} onChange={e=>post('check',{id:m.id,done:e.target.checked})}/>
               {materialLineTotal(m).packsToBuy} × {m.name} · {m.packSize} {m.unit} / pack · {money(materialLineTotal(m).lineTotal)}</label>
-            <p>{m.brand} {m.specNotes} {(m.sourceUrl||m.store)&&<a href={buyLink(m)} target="_blank" rel="noreferrer">{m.sourceUrl?'Product':'Find in store'} ↗</a>}</p>
+            <p>{m.brand} {m.specNotes} {(m.sourceUrl||m.store)&&<a href={m.store?storeLink(m.store,m):m.sourceUrl} target="_blank" rel="noreferrer">{m.sourceUrl?'Product':'Find in store'} ↗</a>}</p>
           </div>)}
         </article>;
       })}

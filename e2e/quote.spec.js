@@ -13,7 +13,7 @@ test('chat, pricing, payroll, finalization and invoice history',async({page},inf
   await fill('Customer name',customer);
   await fill('Describe the job to Gemini','one day concrete slab 10x10');
   await click('Send');
-  await click('Confirm $75.00');
+  await click('Use saved $75.00');
   await expect(page.getByLabel('Customer name')).toHaveValue(customer);
   await click('Suggest buffer & materials');
   await click('Apply to draft');
@@ -59,7 +59,7 @@ test('manual entry, roster, incomplete schedule, bulk search and discard',async(
   await click('+ Add material');
   await page.getByLabel('Material',{exact:true}).fill('Tile');
   await click('Compare 3 stores');
-  await click('Confirm $75.00');
+  await click('Use saved $75.00');
   await expect(page.getByText('Finalize quote')).toBeDisabled();
   await page.getByLabel('Days without delays').fill('7');
   await expect(page.locator('.summary')).toContainText('$700.00');
@@ -67,7 +67,7 @@ test('manual entry, roster, incomplete schedule, bulk search and discard',async(
   await click('+ Add material');
   await page.getByLabel('Material',{exact:true}).last().fill('Trim');
   await click('Compare all prices');
-  await expect(page.getByText('Confirm $75.00')).toHaveCount(2);
+  await expect(page.locator('.store-links')).toHaveCount(2);
   await page.getByText('Remove',{exact:true}).last().click();
   await click('Discard edits');
   await expect(page.locator('article')).toHaveCount(2);
@@ -98,7 +98,7 @@ test('first intake from a pre-deployment tab works, stale edits stay blocked',as
   expect((await next).status()).toBe(200);
 });
 
-test('theme, chat spacing, quota fallback and confirmed deletion',async({page},info)=>{
+test('theme, chat spacing, free comparisons and confirmed deletion',async({page},info)=>{
   const click=name=>page.getByRole('button',{name,exact:true}).click();
   await click('Dark mode');
   const name='Temporary '+info.project.name;
@@ -116,7 +116,7 @@ test('theme, chat spacing, quota fallback and confirmed deletion',async({page},i
   await click('+ Add material');
   await page.getByLabel('Material',{exact:true}).fill('Concrete');
   await click('Compare 3 stores');
-  await expect(page.locator('.store-links')).toContainText('quota');
+  await expect(page.locator('.store-links')).toContainText('Saved prices');
   await expect(page.locator('.store-links a')).toHaveCount(3);
   await page.getByLabel('Confirmed $ / pack').fill('12.25');
   await click('Save draft');

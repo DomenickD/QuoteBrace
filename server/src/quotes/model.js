@@ -1,4 +1,4 @@
-const {stores,tiers,key,jobs,calculate} = require('./estimate.mjs');
+const {stores,tiers,compatible,jobs,calculate} = require('./estimate.mjs');
 const crypto = require('crypto');
 
 function blankMaterial(overrides = {}) {
@@ -124,11 +124,12 @@ function updateDraft(q,data,workers,catalog=[]) {
     if (old && (fields.some(k=>old[k]!==m[k]) || item.store!==old.store)) delete q.purchased?.[old.id];
     if (item.priceId && item.unitPrice!=null) {
       const p=catalog.find(v=>v.id===item.priceId);
-      check(p && key(m)===key(p) && p.unitPrice===item.unitPrice,'Price no longer matches. Select it again.');
-      return Object.assign(m,{priceId:p.id,store:p.store,brand:p.brand,tier:p.tier,unitPrice:p.unitPrice,
+      check(p && compatible(m,p) && p.unitPrice===item.unitPrice,'Price no longer matches. Select it again.');
+      return Object.assign(m,{priceId:p.id,sku:p.sku,productId:p.productId,store:p.store,brand:p.brand,tier:p.tier,unitPrice:p.unitPrice,
         priceStatus:'confirmed',sourceTitle:p.sourceTitle,sourceUrl:p.sourceUrl,checkedAt:p.date});
     }
     m.priceId=null;
+    m.sku=null; m.productId=null;
     if (item.unitPrice == null) {
       Object.assign(m,{unitPrice:null,priceStatus:'unpriced',sourceUrl:null,sourceTitle:null});
     } else {

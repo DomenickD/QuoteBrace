@@ -116,10 +116,10 @@ test('preferences, receipt, shopping, actual profit, template, catalog and dupli
   await expect(page.getByLabel('Confirmed $ / pack')).toHaveValue('');
   await press('‹ All quotes');
   await page.getByText(/Buying preferences/).click();
-  await expect(page.getByText(/Sink fitting.*Receipt/).first()).toBeVisible();
+  await expect(page.getByText(/Sink fitting.*Receipt/).filter({visible:true}).first()).toBeVisible();
   await press('Sink repair');
   await expect(page.getByLabel('Days without delays')).toHaveValue('2');
-  await page.getByText(/Home Depot · \$/).first().click();
+  await page.getByText(/Home Depot · \$/).filter({visible:true}).first().click();
   await page.getByRole('button',{name:'Confirm basket'}).filter({visible:true}).first().click();
   await expect(page.getByLabel('Confirmed $ / pack')).not.toHaveValue('');
   await press('Save draft');
@@ -142,7 +142,7 @@ test('chat measurements open an editable calculator and price new lines',async({
   await expect(page.getByLabel('Width (ft)')).toHaveValue('14');
   await click(page,'Apply & price');
   await expect(page.getByLabel('Material',{exact:true}).first()).toHaveValue('Concrete mix');
-  await expect(page.getByRole('button',{name:'Confirm $75.00'}).last()).toBeEnabled();
+  await expect(page.locator('.store-links').last()).toBeVisible();
 });
 
 test('copied calculator updates matching lines without duplicating supplies',async({page})=>{

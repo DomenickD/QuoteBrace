@@ -1,16 +1,10 @@
 const { GoogleGenAI } = require('@google/genai');
 const { GEMINI_API_KEY, GEMINI_MODEL } = require('../config');
 const { SYSTEM_INSTRUCTION, schema, INTAKE_SYSTEM_INSTRUCTION, intakeSchema } = require('./intakeTool');
-const { buildPriceSearchPrompt } = require('./allowlist');
-const { extractPriceCandidates } = require('./grounding');
 const { validateMaterial, blankMaterial, text, number, check } = require('../quotes/model');
 const {computeTotals,crewTotal} = require('../quotes/calc.mjs');
 
 const ai = new GoogleGenAI({ apiKey:GEMINI_API_KEY, httpOptions:{timeout:45000} });
-const stores = [
-  ["Lowe's",'lowes.com'], ['Home Depot','homedepot.com'], ['Mobile Home Depot','mobilehomedepot.net']
-];
-
 async function generateEstimate(models, request) {
   const fast = /^gemini-3.*flash/.test(request.model);
   const config = {
@@ -127,51 +121,6 @@ async function runFullIntakeTurn({quote:q,userMessage,knownWorkers,preferences},
   }
 }
 
-function matchesDomain(candidate,domain) {
-  try {
-    const url = new URL(candidate.sourceUrl);
-    if (url.protocol !== 'https:') return false;
-    // Google Search citations can be redirects with the publisher domain as title.
-    const host = url.hostname==='vertexaisearch.cloud.google.com' && url.pathname.startsWith('/grounding-api-redirect/')
-      ? candidate.sourceTitle.toLowerCase() : url.hostname;
-    return host===domain || host.endsWith('.'+domain) && /^[a-z0-9.-]+$/.test(host);
-  } catch { return false; }
-}
-
-let searchPausedUntil = 0;
-async function searchMaterialPrice(context, models=ai.models) {
-  async function search([store,domain]) {
-    const limited = {store,matches:[],status:'Search quota reached'};
-    if (models===ai.models && Date.now()<searchPausedUntil) return limited;
-    try {
-      const response = await models.generateContent({
-        model:GEMINI_MODEL,contents:buildPriceSearchPrompt(context,domain),
-        config:{tools:[{googleSearch:{}}]}
-      });
-      const matches = extractPriceCandidates('',response.candidates?.[0]?.groundingMetadata)
-        .filter(c=>c.unitPrice>0 && matchesDomain(c,domain))
-        .slice(0,3).map(c=>({...c,store}));
-      return {store,matches,status:matches.length?'Found':'No cited price'};
-    } catch (err) {
-      // eslint-disable-next-line no-console
-      console.error(`[gemini] price search failed for ${store}:`, err.name, err.status);
-      if (err.status===429) {
-        if (models===ai.models) searchPausedUntil=Date.now()+60000;
-        return limited;
-      }
-      return {store,matches:[],status:'Search failed'};
-    }
-  }
-  // Probe once before starting two more paid searches.
-  const first=await search(stores[0]);
-  const rest=stores.slice(1);
-  const results=[first,...(first.status==='Search quota reached'
-    ? rest.map(([store])=>({...first,store}))
-    : await Promise.all(rest.map(search)))];
-  return {isFixture:false,candidates:results.flatMap(r=>r.matches),
-    report:results.map(({store,status})=>({store,status}))};
-}
-
 async function photo(kind,image){
   const receipt=kind==='receipt';
   const string={type:'string'},number={type:'number'};
@@ -192,4 +141,4 @@ async function photo(kind,image){
   }
 }
 
-module.exports = {photo,runIntakeTurn,runFullIntakeTurn,searchMaterialPrice};
+module.exports = {photo,runIntakeTurn,runFullIntakeTurn};

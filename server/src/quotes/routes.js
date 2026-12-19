@@ -4,7 +4,7 @@ const store = require('./store');
 const workshop = require('./workshop');
 const calc = require('./calc.mjs');
 const gemini = require('../gemini/client');
-const { toSearchContext } = require('../gemini/allowlist');
+const {choices} = require('./estimate.mjs');
 
 const router = express.Router();
 
@@ -36,6 +36,9 @@ router.post('/workers', asyncHandler(async (req,res) => {
   res.json(await store.saveWorker(req.user.id,name,number(req.body.dayRate,0.01)));
 }));
 
+router.post('/prices',asyncHandler(async(req,res)=>{
+  res.json(await workshop.recordPrices(req.user.id,req.body.rows));
+}));
 router.post('/preferences',asyncHandler(async(req,res)=>{
   const prefs=workshop.preferences(req.body);
   await workshop.put(req.user.id,'prefs','defaults',prefs);
@@ -172,20 +175,9 @@ router.post('/:id/materials/:materialId/search', asyncHandler(async (req, res) =
   if (!material) return res.status(404).json({ error: 'Material not found.' });
 
   check(quote.status==='draft','Reopen the quote first.',409);
-  const context = toSearchContext(quote, material.id);
-  check(!gemini.isUsingFixtures(),'Connect Gemini to search prices.',503);
-  const result = await gemini.searchMaterialPrice({...context,packSize:material.packSize});
-  material.searchReport = result.report || [];
-
-  if (result.candidates.length || !result.report?.some(r=>r.status==='Search quota reached')) {
-    material.searchCandidates = result.candidates;
-  }
-  material.searchedAt = new Date().toISOString();
-  if (material.priceStatus === 'unpriced') material.priceStatus = 'needs_confirmation';
-  quote.updatedAt = new Date().toISOString();
-  await store.save(quote);
-
-  res.json({ candidates: result.candidates, isFixture: result.isFixture, usingFixtures: gemini.isUsingFixtures() });
+  // Compatibility for already-open tabs. No network requests or quote mutations.
+  const {catalog,prefs}=await workshop.tools(req.user.id);
+  res.json({candidates:choices(material,catalog,prefs,quote.preferredStore),source:'catalog'});
 }));
 
 router.post('/:id/materials/:materialId/confirm-price', asyncHandler(async (req, res) => {

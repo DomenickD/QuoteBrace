@@ -119,3 +119,15 @@ input[hidden]{display:none}
 @media screen{[data-theme=dark] select,[data-theme=dark] option{background:#102222;color:#edf6f4}}
 
 .tool button+button{margin:8px 0 0 6px}
+
+#price-import pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
+#prices-csv{min-height:110px}
+.price-preview{max-height:300px;overflow:auto}
+.price-bar{display:grid;grid-template-columns:1fr auto;gap:4px;padding:6px 0;font-size:14px}
+.price-bar i{grid-column:1/-1;height:5px;background:currentColor;opacity:.6;border-radius:6px}
+.price-alert{border-left:4px solid #d99b22;padding:10px}
+.store-price{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 0;border-top:1px solid var(--border)}
+.store-price a{flex:1 1 155px}
+.store-price span{font-size:14px}
+.store-price .price-edit{flex:1 1 100%;min-width:0}
+.history,.store-links{overflow-wrap:anywhere}

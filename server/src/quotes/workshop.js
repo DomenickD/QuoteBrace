@@ -1,11 +1,11 @@
 const {randomUUID}=require('node:crypto');
 const {pool}=require('../db');
 const {check,number,text,createQuote,blankMaterial,validateMaterial}=require('./model');
-const {stores,tiers}=require('./estimate.mjs');
+const {stores,tiers,productUrl,productKey}=require('./estimate.mjs');
 const {round2}=require('./calc.mjs');
 
 async function catalog(owner){
-  const {rows}=await pool.query('SELECT body FROM material_prices WHERE owner=$1 ORDER BY recorded DESC,id',[owner]);
+  const {rows}=await pool.query("SELECT body FROM material_prices WHERE owner=$1 ORDER BY recorded DESC, body->>'addedAt' DESC NULLS LAST,id",[owner]);
   return rows.map(r=>r.body);
 }
 async function tools(owner){
@@ -37,7 +37,7 @@ async function start(owner,name,source){
 function price(m,area,date,origin){
   const {name,specNotes,unit,packSize,unitPrice,store,sourceTitle,sourceUrl}=m;
   return {id:randomUUID(),name,specNotes,unit,packSize,unitPrice,store,sourceTitle,sourceUrl,
-    area:area||'',brand:m.brand||'',tier:m.tier||'Standard',date,origin};
+    sku:m.sku||'',productId:m.productId||'',area:area||'',brand:m.brand||'',tier:m.tier||'Standard',date,origin};
 }
 function ledger(q,data){
   const prices=[];
@@ -57,7 +57,7 @@ function ledger(q,data){
       const count=number(line.count,0.001);
       const unitPrice=number(line.unitPrice,0.01);
       const m=match||validateMaterial(blankMaterial({name:line.name,unit:'each'}));
-      prices.push(price({...m,store,unitPrice,sourceUrl:null,sourceTitle:'Reviewed receipt'},q.preferredStore,date+'T00:00:00Z','Receipt'));
+      prices.push(price({...m,store,unitPrice,sku:m.store===store?m.sku:'',productId:m.store===store?m.productId:'',sourceUrl:m.store===store?m.sourceUrl:null,sourceTitle:'Reviewed receipt'},q.preferredStore,date+'T00:00:00Z','Receipt'));
       return {name:text(line.name),count,unitPrice,total:round2(count*unitPrice),materialId:match?.id};
     });
     const tax=number(data.tax);
@@ -66,4 +66,37 @@ function ledger(q,data){
   } else check(false,'Unknown job action.');
   return prices;
 }
-module.exports={catalog,tools,put,preferences,template,start,price,ledger};
+async function recordPrices(owner,rows){
+  check(Array.isArray(rows)&&rows.length>0&&rows.length<=250,'Submit 1–250 prices.');
+  const prices=rows.map((row,index)=>{
+    check(row&&typeof row==='object');
+    const {store,date}=row;
+    const prefix='Price row '+(index+1)+': ';
+    check(stores.includes(store),prefix+'choose a supported supplier.');
+    check(typeof row.name==='string'&&typeof row.unit==='string'&&Number.isFinite(row.packSize),prefix+'name, unit and pack are required.');
+    const sourceUrl=productUrl(store,text(row.url||'',1500));
+    check(!row.url||sourceUrl,prefix+'use an HTTPS product link from the selected retailer.');
+    check(!date||(typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date))
+      &&new Date(date).toISOString().startsWith(date)&&Date.parse(date)<=Date.now()),prefix+'check the date.');
+    const unitPrice=number(row.unitPrice,0.01);
+    check(round2(unitPrice)===unitPrice,prefix+'enter dollars and cents.');
+    const m=validateMaterial(blankMaterial({name:row.name,specNotes:row.specNotes||'',unit:row.unit,
+      packSize:row.packSize,unitPrice,store,sku:text(row.sku||'',100),productId:text(row.productId||'',100),
+      brand:text(row.brand||'',100),tier:row.tier||'Standard',sourceUrl,sourceTitle:store}));
+    check(tiers.slice(0,3).includes(m.tier),prefix+'unknown quality.');
+    return price(m,text(row.area||'',100),date&&date!==new Date().toISOString().slice(0,10)?date+'T00:00:00.000Z':new Date().toISOString(),'Price book');
+  });
+  const seen=new Set();
+  for(const p of prices){
+    const id=productKey(p)+p.date.slice(0,10);
+    check(!seen.has(id),'Duplicate product and date. Review the list before saving.');
+    seen.add(id);
+  }
+  const {rowCount}=await pool.query(`INSERT INTO material_prices(id,owner,recorded,body)
+    SELECT p->>'id',$1,(p->>'date')::timestamptz,p FROM jsonb_array_elements($2::jsonb) p
+    ON CONFLICT(id) DO NOTHING`,[owner,JSON.stringify(prices.map(p=>({...p,addedAt:new Date().toISOString(),
+      id:require('node:crypto').createHash('sha256').update(JSON.stringify([owner,productKey(p),p.date.slice(0,10),p.unitPrice,p.productId,p.sourceUrl,p.name,p.brand,p.tier,p.specNotes])).digest('hex')
+    })))]);
+  return {added:rowCount};
+}
+module.exports={recordPrices,catalog,tools,put,preferences,template,start,price,ledger};

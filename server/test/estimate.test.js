@@ -35,3 +35,15 @@ test('templates isolate customers and financial history, reviewed receipt update
   assert.equal(copy.materials[0].unitPrice,null);
   for(const field of ['receipts','customer','chatHistory','invoices']) assert.ok(!(field in copy));
 });
+
+test('review windows and store identifiers respect pack units and supplier boundaries',()=>{
+  const {interval,compatible,storeLink,productKey}=require('../src/quotes/estimate.mjs');
+  assert.deepEqual(['Plywood','Concrete mix','Deck screw','Paint'].map(name=>interval({name})),[1,3,14,7]);
+  const p={store:'Home Depot',name:'Hinge',unit:'each',packSize:2,sku:'001'};
+  assert.equal(compatible(p,{...p,name:'New label'}),true);
+  for(const change of [{sku:'002'},{packSize:1},{unit:'box'},{name:'Other',store:"Lowe's"}]){
+    assert.equal(compatible(p,{...p,...change}),false);
+  }
+  assert.notEqual(productKey(p),productKey({...p,sku:'',productId:'001'}));
+  assert.equal(storeLink(p.store,p),'https://www.homedepot.com/s/001');
+});

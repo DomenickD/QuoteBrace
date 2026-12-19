@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {LibraryTools,Calculator,Basket,PricePicker} from '../components/Estimator.jsx';
 import {JobPanel,Capture} from '../components/FieldTools.jsx';
-import {choices,fresh} from '../../../server/src/quotes/estimate.mjs';
+import {Comparison,ChangeNotice,PriceSheet} from '../components/PriceBook';
 import { api } from '../api.js';
 import { computeTotals, materialLineTotal } from '../../../server/src/quotes/calc.mjs';
 
@@ -20,24 +20,11 @@ function Field({label,value,onChange,type='text',...props}) {
     {...props}/></label>;
 }
 
-function StoreLinks({m}) {
-  const query=encodeURIComponent([m.name,m.specNotes].filter(Boolean).join(' '));
-  const limited=m.searchReport.some(r=>r.status==='Search quota reached');
-  return <div className="store-links">
-    {limited ? <p role="status">Google’s price search quota is used up. Check stores below and enter the price per pack above, or retry later.
-      {!!m.searchCandidates?.length && ' Saved prices may be out of date.'}</p>
-      : <p>{new Date(m.searchedAt).toLocaleString()} · {m.searchReport.map(r=>r.store+' — '+r.status).join(' · ')}</p>}
-    <div className="actions">
-      <a target="_blank" rel="noreferrer" href={'https://www.lowes.com/search?searchTerm='+query}>Lowe’s ↗</a>
-      <a target="_blank" rel="noreferrer" href={'https://www.homedepot.com/s/'+query}>Home Depot ↗</a>
-      <a target="_blank" rel="noreferrer" href={'https://www.google.com/search?q=site%3Amobilehomedepot.net%20'+query}>Mobile Home Depot ↗</a>
-    </div>
-  </div>;
-}
-
-function Material({m,settings,area,update,remove,search,live,locked}) {
+function Material({m,settings,area,update,remove,showPrices,run,refresh,locked}) {
+  const [expanded,expand]=useState(false);
+  React.useEffect(()=>{if(showPrices)expand(true);},[showPrices]);
   function field(key,label,type) {
-    return <Field {...{label,type}} value={m[key]} onChange={value=>update({[key]:value,priceId:null,unitPrice:null,
+    return <Field {...{label,type}} value={m[key]} onChange={value=>update({[key]:value,priceId:null,sku:null,productId:null,unitPrice:null,
       sourceUrl:null,sourceTitle:null,priceStatus:'unpriced',searchCandidates:[],searchReport:[]})}/>;
   }
   const line = m.unitPrice>0 && m.packSize>0 ? materialLineTotal(m) : null;
@@ -54,17 +41,15 @@ function Material({m,settings,area,update,remove,search,live,locked}) {
         <Field label="Source note" value={m.sourceTitle} onChange={sourceTitle=>update({sourceTitle})}/>}
     </div>
     {!locked&&<PricePicker {...{m,update,settings,area}}/>}
-    {!locked && live && <button className="secondary" onClick={search}>Compare 3 stores</button>}
-    {m.searchReport?.length>0 && <StoreLinks m={m}/>}
-    {!locked && m.searchCandidates?.map((c,i)=><div key={i} className="candidate">
-      <a href={c.sourceUrl} rel="noreferrer" target="_blank">{c.store} ↗</a> {c.productName}
-      <button onClick={()=>update({priceId:null,store:c.store,unitPrice:c.unitPrice,sourceUrl:c.sourceUrl,sourceTitle:c.sourceTitle,
-        priceStatus:'confirmed'})}>Confirm {money(c.unitPrice)}</button>
-    </div>)}
+    <ChangeNotice m={m} catalog={settings.catalog} area={area}/>
+    {!locked&&<button className="secondary" aria-expanded={expanded} onClick={()=>expand(!expanded)}>
+      {expanded?'Hide comparison':'Compare 3 stores'}</button>}
+    {!locked&&expanded&&<Comparison {...{m,settings,area,run,refresh}}/>}
   </article>;
 }
 
 export default function QuoteBuilderPage() {
+  const [showPrices,show]=useState(0);
   const [list,setList]=useState([]);
   const [q,setQ]=useState(null);
   const [settings,setSettings]=useState({workers:[],live:false});
@@ -98,6 +83,13 @@ export default function QuoteBuilderPage() {
     setQ(null);
     setFilter('');
   }
+  // Age saved prices while a tab stays open without polling any supplier.
+  useEffect(()=>{
+    const tick=()=>setSettings(current=>({...current}));
+    const timer=setInterval(tick,60000);
+    document.addEventListener('visibilitychange',tick);
+    return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',tick);};
+  },[]);
   useEffect(()=>{run(library,'Loading…');},[]);
   useEffect(()=>{
     if(!dirty) return;
@@ -110,6 +102,7 @@ export default function QuoteBuilderPage() {
   function open(request) {
     run(async()=>{
       const data=await request();
+      await refresh();show(0);
       saved(data);
       setBilling(null); setProposal(null); setWorker({}); setMessage(''); setIntakeMsg('');
       setIntakeOpen(!data.jobType);
@@ -180,37 +173,23 @@ export default function QuoteBuilderPage() {
       saved(result.quote);
       setIntakeMsg('');
       setSettings(await api.settings());
-      await priceMissing(result.quote,result.newMaterials||[]);
+      if(result.newMaterials?.length) show(n=>n+1);
     },'Gemini is filling out the form…');
-  }
-  async function priceMissing(data,ids){
-    for(const id of ids){
-      const m=data.materials.find(item=>item.id===id);
-      if(!m||m.unitPrice||choices(m,settings.catalog,settings.prefs,data.preferredStore)
-          .some(p=>fresh(p)&&p.area===(data.preferredStore||''))) continue;
-      setBusy('Draft saved · Comparing prices for '+m.name+'…');
-      await api.searchMaterialPrice(data.id,id);
-      saved(await api.getQuote(data.id));
-    }
   }
   function applyAndPrice(patch){
     run(async()=>{
-      const data=saved(await api.save({...q,...patch}));
+      saved(await api.save({...q,...patch}));
       setProposal(null);
       await refresh();
-      await priceMissing(data,data.materials.filter((m,i)=>i>=q.materials.length || patch.materials[i]!==q.materials[i]).map(m=>m.id));
-    },'Saving material list…');
+      show(n=>n+1);
+    },'Saving material list...');
   }
-  function compare(index) {
+  function compare() {
     run(async()=>{
-      const data=await save();
-      for (const [i,m] of data.materials.entries()) {
-        if (index!=null && i!==index) continue;
-        setBusy('Checking three stores for '+m.name+'…');
-        await api.searchMaterialPrice(q.id,m.id);
-        saved(await api.getQuote(q.id));
-      }
-    },'Preparing search…');
+      await save();
+      await refresh();
+      show(n=>n+1);
+    },'Checking saved prices...');
   }
   const invoices=q.invoices || [];
   const current=invoices.find(i=>i.finalizedAt===q.finalizedAt);
@@ -332,16 +311,17 @@ export default function QuoteBuilderPage() {
         <p>{+days.toFixed(3)} days per worker · {money(labor)} labor</p>
         {q.bufferNote && <p>{q.bufferNote}</p>}
         {!locked && live && <button onClick={()=>ask(true)}>Suggest buffer & materials</button>}
-        {!locked && !live && <p>Manual mode · Set GEMINI_API_KEY on the server for planning, store searches and chat.</p>}
+        {!locked && !live && <p>Manual mode · Set GEMINI_API_KEY on the server for planning and chat. Saved prices work without a key.</p>}
       </section>
       <section><small>03 / Supplies</small><h2>Materials</h2>
         <p>Check pack sizes and local prices before confirming. Changes to specifications or quantities clear the price.</p>
-        {!locked&&<><Calculator key={q.id+JSON.stringify(q.measurements)} {...{q,change,live,applyAndPrice}}/><Basket {...{q,settings,change}}/></>}
-        {q.materials.map((m,i)=><Material key={m.id} area={q.preferredStore} {...{m,live,locked,settings}} search={()=>compare(i)}
+        {!locked&&<><Calculator key={q.id+JSON.stringify(q.measurements)} {...{q,change,applyAndPrice}}/><Basket {...{q,settings,change}}/></>}
+        {q.materials.map((m,i)=><Material key={m.id} area={q.preferredStore} {...{m,showPrices,run,refresh,locked,settings}}
           remove={()=>change({materials:q.materials.filter(x=>x!==m)})}
           update={patch=>change({materials:q.materials.map(x=>x===m?{...x,...patch}:x)})}/>)}
         {!locked && <div className="actions"><button className="secondary" onClick={()=>change({materials:[...q.materials,blank()]})}>+ Add material</button>
-          {live && q.materials.length>1 && <button onClick={()=>compare()}>Compare all prices</button>}</div>}
+          {q.materials.length>1 && <button onClick={()=>compare()}>Compare all prices</button>}</div>}
+        {!locked&&q.materials.length>0&&<PriceSheet {...{q,settings}}/>}
         <p>Lowe’s · Home Depot · Mobile Home Depot</p>
       </section>
     </fieldset>

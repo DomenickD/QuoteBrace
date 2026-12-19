@@ -64,14 +64,51 @@ export function calculate(job,length,width,waste,values) {
 
 const norm=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,' ');
 export const key=m=>JSON.stringify([norm(m.name),norm(m.specNotes),norm(m.unit),m.packSize]);
-export const fresh=p=>Date.now()-Date.parse(p.date)<30*86400000;
+export function interval(p){
+  const name=norm(p.name);
+  if(/lumber|board|joist|plywood|timber|stud/.test(name)) return 1;
+  if(/concrete|cement|ready.mix/.test(name)) return 3;
+  if(/hardware|screw|nail|bracket|bolt|hinge/.test(name)) return 14;
+  return 7;
+}
+export const fresh=p=>Date.now()-Date.parse(p.date)<interval(p)*86400000;
+export const sameArea=(a,b)=>norm(a)===norm(b);
+export const productKey=p=>JSON.stringify([p.store,norm(p.area),norm(p.unit),p.packSize,
+  p.sku?['sku',norm(p.sku)]:p.productId?['product',norm(p.productId)]:[key(p),norm(p.brand),p.tier]]);
+export function compatible(m,p){
+  if(norm(m.unit)!==norm(p.unit)||m.packSize!==p.packSize) return false;
+  if(m.store&&m.store===p.store){
+    if(m.sku&&p.sku) return norm(m.sku)===norm(p.sku);
+    if(m.productId&&p.productId) return norm(m.productId)===norm(p.productId);
+  }
+  return key(m)===key(p);
+}
+const domains=['lowes.com','homedepot.com','mobilehomedepot.net'];
+export function productUrl(store,value){
+  if(!value) return null;
+  try {
+    const u=new URL(value);
+    const domain=domains[stores.indexOf(store)];
+    if(domain&&u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&
+      (u.hostname===domain||u.hostname==='www.'+domain)) return u.href;
+  } catch {}
+  return null;
+}
+export function storeLink(store,m){
+  const query=encodeURIComponent(m.sku||m.productId||[m.brand,m.name,m.specNotes].filter(Boolean).join(' '));
+  return productUrl(store,m.sourceUrl)||[
+    'https://www.lowes.com/search?searchTerm=',
+    'https://www.homedepot.com/s/',
+    'https://www.google.com/search?q=site%3Amobilehomedepot.net%20'
+  ][stores.indexOf(store)]+query;
+}
 export function choices(m,catalog,prefs,area){
   const brands=(prefs.brands||'').split(',').map(norm).filter(Boolean);
   const seen=new Set();
   const list=catalog.filter(p=>{
-    const id=JSON.stringify([p.store,p.brand,p.tier,p.area]);
-    if(key(m)!==key(p)||seen.has(id)) return false;
-    seen.add(id); return true;
+    const id=productKey(p);
+    if(seen.has(id)) return false;
+    seen.add(id); return compatible(m,p);
   });
   function rank(p){
     const favorite=brands.includes(norm(p.brand));

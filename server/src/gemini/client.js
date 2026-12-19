@@ -19,10 +19,6 @@ async function runFullIntakeTurn(args) {
   return getActiveClient().runFullIntakeTurn(args);
 }
 
-async function searchMaterialPrice(args) {
-  return getActiveClient().searchMaterialPrice(args);
-}
-
 function isUsingFixtures() {
   return USE_FIXTURES;
 }
@@ -31,4 +27,4 @@ function getDefaultMaterialTemplate() {
   return fixtureClient.getDefaultMaterialTemplate();
 }
 
-module.exports = { photo:(kind,image)=>getActiveClient().photo(kind,image), runIntakeTurn, runFullIntakeTurn, searchMaterialPrice, isUsingFixtures, getDefaultMaterialTemplate };
+module.exports = { photo:(kind,image)=>getActiveClient().photo(kind,image), runIntakeTurn, runFullIntakeTurn, isUsingFixtures, getDefaultMaterialTemplate };
