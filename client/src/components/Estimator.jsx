@@ -1,3 +1,4 @@
+import {findStarters} from './Starter';
 import {PriceBook} from './PriceBook';
 import React,{useState} from 'react';
 import {jobs,calculate,stores,tiers,baskets,choices,fresh,key,productKey} from '../../../server/src/quotes/estimate.mjs';
@@ -24,7 +25,7 @@ export function LibraryTools({settings,open,run,refresh}){
     {settings.templates?.length>0&&<section><small>Start from a template</small>
       <div className="actions">{settings.templates.map(template=><button key={template} className="secondary"
         onClick={()=>open(()=>api.post('',{template}))}>{template}</button>)}</div></section>}
-    <PriceBook catalog={settings.catalog} {...{run,refresh}}/>
+    <PriceBook prefs={settings.prefs} catalog={settings.catalog} {...{run,refresh}}/>
     <details className="tool"><summary>Buying preferences & price history</summary>
       <div className="grid">
         <Pick label="Product preference" options={tiers} value={prefs.tier||'Standard'} onChange={tier=>edit({tier})}/>
@@ -73,13 +74,19 @@ export function Basket({q,settings,change}){
     return [p.name,p.sku,p.productId,p.brand,p.store].join(' ').toLowerCase().includes(filter.toLowerCase());
   });
   return <>
-    {settings.catalog.length>0&&<details><summary>Add from price catalog</summary>
+    <details><summary>Add from price catalog</summary>
       <label>Find a product<input value={filter} onChange={e=>set(e.target.value)}/></label>
       {products.slice(0,20).map(p=><button key={p.id} className="link catalog-item" onClick={()=>
         change({materials:[...q.materials,{id:crypto.randomUUID(),name:p.name,specNotes:p.specNotes,unit:p.unit,
           quantityNeeded:p.packSize,packSize:p.packSize,wastePercent:0,priceStatus:'unpriced'}]})}>
         + {p.name} · {p.specNotes} · {p.packSize} {p.unit} · {describe(p)}</button>)}
-    </details>}
+      {findStarters(filter).filter(m=>!products.some(p=>key(p)===key(m))).slice(0,filter?30:8).map(m=>
+        <button className="link catalog-item" key={key(m)} disabled={q.materials.length>=100} onClick={()=>
+          change({materials:[...q.materials,{id:crypto.randomUUID(),name:m.name,specNotes:m.specNotes,unit:m.unit,
+            quantityNeeded:m.packSize,packSize:m.packSize,wastePercent:0,priceStatus:'unpriced'}]})}>
+          + {m.name} · {m.specNotes||m.detail||m.category} · {m.packSize} {m.unit} · Starter</button>)}
+      <p>Search by material or trade for more. Use Compare 3 stores to check prices.</p>
+    </details>
     {!!plans.length&&<details open className="tool"><summary>Review saved prices · {pending.length} unpriced items</summary>
       <p>Recent matches for this area. Choose a complete basket for the remaining items. Already confirmed prices stay unchanged.</p>
       {plans.map(plan=><details key={plan.store}><summary>{plan.store} · {money(plan.total)}</summary>

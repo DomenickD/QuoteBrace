@@ -47,3 +47,21 @@ test('review windows and store identifiers respect pack units and supplier bound
   assert.notEqual(productKey(p),productKey({...p,sku:'',productId:'001'}));
   assert.equal(storeLink(p.store,p),'https://www.homedepot.com/s/001');
 });
+
+test('starter catalog covers standard calculator packs, has unique keys and links only to the selected store',()=>{
+  const catalog=require('../../client/src/starter.json');
+  const {key,productUrl,stores}=require('../src/quotes/estimate.mjs');
+  const keys=new Set(catalog.map(key));
+  assert.equal(keys.size,catalog.length);
+  for(const [job,values] of Object.entries(jobs)){
+    for(const m of calculate(job,10,10,10,values))assert.ok(keys.has(key(m)),key(m));
+  }
+  for(const m of catalog){
+    assert.ok(m.name&&m.unit&&m.packSize>0&&!m.unitPrice);
+    for(const [store,p] of Object.entries(m.products)){
+      assert.ok(stores.includes(store));
+      assert.equal(productUrl(store,p.sourceUrl),p.sourceUrl);
+      assert.ok(p.price===null||p.price>0);
+    }
+  }
+});

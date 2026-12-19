@@ -28,6 +28,13 @@ All six steps have implementations. The last known baseline before this expansio
 
 ## Pricing and job decisions
 
+### Starter price book
+
+- The built-in catalog in client/src/starter.json contains 110 material specifications. Starter.jsx exposes them for existing and new accounts without database writes. The catalog supports all eight calculators at their standard 10 × 10 settings. Use the same name, specification, unit and pack size as estimate.mjs when adding materials.
+- On 2026-12-19, public retailer listings yielded 66 reference prices across Home Depot and Lowe's. Source URLs are stored with each entry. Some point to a category with the matching model number. This date records the review, and indexed listings can be older. Check local availability, quantities and coverage. Avoid bulk discounts and multipack unit rates. Mobile Home Depot directs customers to contact a store. Keep unavailable prices blank.
+- Reference prices never enter totals, invoices or baskets automatically. From Price book select starter rows for a store and area, correct local prices, then save. Existing area matches display their saved rate. In the quote editor use Add from price catalog or Compare 3 stores to prefill Record price. Only explicitly verified observations go to POST /prices. Never seed these snapshots as fresh observations.
+- To update prices, recheck the linked listings, adjust the source rows and the review date in Starter.jsx together. Recheck e2e/starter.spec.js for changed example prices. server/test/estimate.test.js validates keys, domain allowlisting and calculator coverage.
+
 ### Free store pricing
 
 - **Start here.** Compare 3 stores, Compare all prices, Apply & price and suggestions after chat all read the owner's catalog. The legacy POST /:id/materials/:materialId/search returns catalog choices without mutating the quote. No credentials, scraper, paid API or AI calls for pricing. Optional Gemini chat, planning and image analysis still use tokens. Leave GEMINI_API_KEY unset to disable them.

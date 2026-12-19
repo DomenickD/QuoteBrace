@@ -1,3 +1,4 @@
+import {Starter,starterCount,starterFor,starterLink,referenceDate} from './Starter';
 import React,{useState} from 'react';
 import Papa from 'papaparse';
 import {api} from '../api';
@@ -33,7 +34,7 @@ export function PriceSheet({q,settings}){
   for(const m of q.materials){
     const saved=choices(m,settings.catalog,settings.prefs,q.preferredStore)
       .find(p=>p.store===store&&sameArea(p.area,q.preferredStore));
-    const source=saved||(m.store===store?m:{});
+    const source=saved||(m.store===store?m:starterFor(m)?.products[store]||{});
     const row={store,name:m.name,specNotes:m.specNotes,unit:m.unit,packSize:m.packSize,
       sku:source.sku,productId:source.productId,url:productUrl(store,source.sourceUrl),
       brand:source.brand||m.brand,tier:source.tier||m.tier,area:q.preferredStore};
@@ -67,7 +68,7 @@ function History({rows,verify}){
   </details>;
 }
 
-export function PriceBook({catalog,refresh,run}){
+export function PriceBook({catalog,prefs,refresh,run}){
   const [csv,set]=useState(''),[rows,preview]=useState([]),[filter,find]=useState(''),[notice,say]=useState('');
   const groups=new Map();
   for(const p of catalog){
@@ -83,8 +84,10 @@ export function PriceBook({catalog,refresh,run}){
     document.getElementById('price-import').open=true;
     document.getElementById('prices-csv').focus();
   }
-  return <details className="tool"><summary>Price book · {items.length} products · {due} due for review</summary>
-    <p>Saved prices only. Check retailer links to verify local costs. Review lumber daily, concrete every 3 days, hardware every 14 and other items weekly.</p>
+  return <details className="tool"><summary>Price book · {items.length} saved · {starterCount} starter materials · {due} due for review</summary>
+    <p>Check retailer links to verify local costs. Review lumber daily, concrete every 3 days, hardware every 14 and other items weekly.</p>
+    <label>Search materials, store or SKU<input value={filter} onChange={e=>find(e.target.value)}/></label>
+    <Starter {...{catalog,prefs,refresh,run,filter}}/>
     <details id="price-import"><summary>Import or update prices</summary>
       <p>Choose a CSV or paste spreadsheet rows with headers. The first five columns are required. Blank dates mean checked today. Use YYYY-MM-DD for older prices.</p>
       <a download="price-book.csv" href={'data:text/csv;charset=utf-8,'+encodeURIComponent(header+'\n')}>Download blank CSV</a>
@@ -104,7 +107,7 @@ export function PriceBook({catalog,refresh,run}){
       </>}
       {notice&&<p role="status">{notice}</p>}
     </details>
-    <label>Search name, store or SKU<input value={filter} onChange={e=>find(e.target.value)}/></label>
+
     {items.filter(([p])=>[p.name,p.store,p.brand,p.sku,p.productId].join(' ').toLowerCase().includes(filter.toLowerCase()))
       .map(group=><History key={group[0].id} rows={group} verify={verify}/>)}
   </details>;
@@ -128,12 +131,17 @@ export function Comparison({m,settings,area,run,refresh}){
     <p>Saved prices per pack · {area||'No area selected'}. Check the local listing before confirming.</p>
     {stores.map(store=>{
       const prices=options.filter(p=>p.store===store&&sameArea(p.area,area));
-      const p=prices[0], product=p||(m.store===store?m:{name:m.name,specNotes:m.specNotes,brand:m.brand});
+      const p=prices[0];
+      const starter=!p&&!(m.store===store&&(m.sku||m.productId||m.sourceUrl))?starterFor(m):null;
+      const listing=starter?.products[store];
+      const ref=m.brand&&listing?.brand&&m.brand.toLowerCase()!==listing.brand.toLowerCase()?null:listing;
+      const product=p||ref||(m.store===store?m:{name:m.name,specNotes:m.specNotes,brand:m.brand});
       return <div key={store} className="store-price">
-        <a target="_blank" rel="noreferrer" href={storeLink(store,product)}>{store} ↗</a>
-        <span>{p?cash(p.unitPrice)+' · '+p.date.slice(0,10)+(fresh(p)?'':' · Check price'):'No saved price'}</span>
+        <a target="_blank" rel="noreferrer" href={starter&&listing===ref?starterLink(store,starter):storeLink(store,product)}>{store} ↗</a>
+        <span>{p?cash(p.unitPrice)+' · '+p.date.slice(0,10)+(fresh(p)?'':' · Check price'):ref?.price?
+          'Reference '+cash(ref.price)+' · '+[ref.brand,starter.detail,referenceDate].filter(Boolean).join(' · '):'No saved price'}</span>
         <button className="link" onClick={()=>set({store,sku:product.sku||'',productId:product.productId||'',
-          url:productUrl(store,product.sourceUrl)||'',brand:product.brand||'',tier:product.tier||'Standard',value:''})}>Record price</button>
+          url:productUrl(store,product.sourceUrl)||'',brand:product.brand||'',tier:product.tier||'Standard',value:ref?.price?.toFixed(2)||''})}>Record price</button>
         {editing?.store===store&&<div className="price-edit">
           <p>{m.name} · {m.packSize} {m.unit} per pack. Only enter a price verified today for this pack.</p>
           <label>Verified pack price ($)<input inputMode="decimal" value={editing.value} onChange={e=>patch({value:e.target.value})}/></label>

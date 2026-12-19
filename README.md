@@ -14,6 +14,8 @@ Create a quote, enter the customer and scope, and select workers. Adding the sam
 
 Use **Suggest buffer & materials** to review a proposed allowance and supplies. Apply suggestions to the draft and check quantities. Chat uses the last 12 messages and estimate details including aggregate labor, costs and margin. Contact fields and worker names are excluded. Keep private details out of free text.
 
+**Get started quickly.** On the Quotes page open **Price book → Starter materials**. Pick a store, ZIP and trade. Check the linked listings and tick the items you use. Edit local pack prices and select **Save verified prices**. You can also search the 110 starter materials directly from **Add from price catalog** on a new quote. Public reference prices are dated examples. Mobile Home Depot requires a local price check.
+
 **Compare 3 stores** and **Apply & price** use your private PostgreSQL price book. No AI tokens, paid pricing APIs or retailer accounts are required. These are saved observations. Open the retailer link to check the local pack, price, tax and availability. Use **Record price** to save a verified price, then **Use saved** to apply it to the quote. Missing prices stay blank.
 
 For bulk pricing, choose **Download a pricing sheet** under Materials. Pick a supplier and fill in the pack prices. On the Quotes page, open **Price book** and **Import or update prices**. Upload the completed CSV or paste spreadsheet rows with headers, preview and save. The price book also shows changes over time and flags products due for review. See [HANDOFF.md](HANDOFF.md) for the format.

@@ -131,3 +131,9 @@ input[hidden]{display:none}
 .store-price span{font-size:14px}
 .store-price .price-edit{flex:1 1 100%;min-width:0}
 .history,.store-links{overflow-wrap:anywhere}
+
+.starter-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:14px 0;border-top:1px solid var(--border);font-size:14px;overflow-wrap:anywhere}
+.starter-row label:not(.check){grid-column:1/-1}
+.starter-save{position:sticky;top:0;background:var(--surface,white);padding:8px;z-index:2}
+@media(max-width:640px){.starter-row{grid-template-columns:minmax(0,1fr)}}
+[data-theme=dark] .starter-save{background:#102222}
