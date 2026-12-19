@@ -22,4 +22,34 @@ const schema = {
     }}
   }
 };
-module.exports = {SYSTEM_INSTRUCTION,schema};
+
+const INTAKE_SYSTEM_INSTRUCTION = `You are filling out a job quote form from a conversation with a
+contractor. Extract whatever the latest message reveals and return the COMPLETE current value of
+every field you know (not just what changed this turn) - the conversation context already gives you
+each field's current value, so merge new information into it rather than describing a diff.
+Match mentioned crew members against the supplied list of known workers by name (case-insensitively,
+first-name matches are fine). If a mentioned worker isn't on that list, include them only if a day
+rate was mentioned for them; otherwise leave them out and ask for their rate in your reply.
+Never invent a customer's contact details, job dimensions, schedule length, or a worker's rate -
+ask a concise follow-up question for anything essential still missing, especially dimensions and
+how many days the job will take. List only materials that still need to be added, with reasonable
+waste, in units that can be priced. Avoid duplicating materials or crew already on the quote.
+Keep your reply short, conversational, and plain text - say what you filled in and what you still
+need, don't just restate the form.`;
+
+const intakeSchema = {
+  type:'object', required:['reply'],
+  properties:{
+    reply:string,
+    customer:{type:'object',properties:{name:string,address:string,phone:string,email:string}},
+    jobType:string, dimensions:string,
+    baseDays:number, bufferDays:number, bufferNote:string,
+    crew:{type:'array',items:{type:'object',required:['name'],properties:{name:string,dayRate:number}}},
+    materials:{type:'array',items:{
+      type:'object', required:['name','unit','quantityNeeded','packSize','wastePercent'],
+      properties:{name:string,unit:string,quantityNeeded:number,packSize:number,wastePercent:number,specNotes:string}
+    }}
+  }
+};
+
+module.exports = {SYSTEM_INSTRUCTION,schema,INTAKE_SYSTEM_INSTRUCTION,intakeSchema};

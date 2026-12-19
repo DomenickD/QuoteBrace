@@ -76,6 +76,59 @@ router.post('/:id/chat', asyncHandler(async (req,res) => {
   res.json({quote:await store.save(q),suggestion:result.suggestion});
 }));
 
+router.post('/:id/intake-chat', asyncHandler(async (req,res) => {
+  const q = await loadOwnedQuote(req,res);
+  if (!q) return;
+  check(q.status==='draft','Reopen the quote first.',409);
+  check(!gemini.isUsingFixtures(),'Configure GEMINI_API_KEY to enable the assistant.',503);
+  const message = text(req.body.message,4000);
+  check(message,'Enter a message.');
+  const knownWorkers = await store.workers(req.user.id);
+  const result = await gemini.runFullIntakeTurn({quote:q,userMessage:message,knownWorkers});
+  q.chatHistory.push({role:'user',text:message},{role:'model',text:result.reply});
+
+  const ex = result.extracted;
+  if (ex.customer) Object.assign(q.customer,ex.customer);
+  if (ex.jobType) q.jobType = ex.jobType;
+  if (ex.dimensions) q.dimensions = ex.dimensions;
+  if (ex.baseDays != null) q.baseDays = ex.baseDays;
+  if (ex.bufferDays != null) q.bufferDays = ex.bufferDays;
+  if (ex.bufferNote) q.bufferNote = ex.bufferNote;
+
+  for (const c of ex.crew || []) {
+    const existing = knownWorkers.find(w=>w.name.toLowerCase()===c.name.toLowerCase());
+    if (existing) {
+      if (!q.crew.some(m=>m.id===existing.id)) q.crew.push({...existing});
+    } else if (c.dayRate != null) {
+      const created = await store.saveWorker(req.user.id,c.name,c.dayRate);
+      if (!q.crew.some(m=>m.id===created.id)) q.crew.push(created);
+    }
+  }
+
+  const newMaterials = [];
+  for (const m of ex.materials || []) {
+    if (q.materials.some(x=>x.name.toLowerCase()===m.name.toLowerCase())) continue;
+    q.materials.push(m);
+    newMaterials.push(m);
+  }
+  for (const m of newMaterials) {
+    try {
+      const context = toSearchContext(q,m.id);
+      const priceResult = await gemini.searchMaterialPrice({...context,packSize:m.packSize});
+      m.searchReport = priceResult.report || [];
+      m.searchCandidates = priceResult.candidates;
+      m.searchedAt = new Date().toISOString();
+      if (m.priceStatus === 'unpriced') m.priceStatus = 'needs_confirmation';
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error(`[intake] price search failed for ${m.name}:`,err);
+    }
+  }
+
+  q.updatedAt = new Date().toISOString();
+  res.json({quote:await store.save(q),reply:result.reply});
+}));
+
 router.post('/:id/materials/:materialId/search', asyncHandler(async (req, res) => {
   const quote = await loadOwnedQuote(req, res);
   if (!quote) return;

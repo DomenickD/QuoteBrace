@@ -1,6 +1,6 @@
 const { GoogleGenAI } = require('@google/genai');
 const { GEMINI_API_KEY, GEMINI_MODEL } = require('../config');
-const { SYSTEM_INSTRUCTION, schema } = require('./intakeTool');
+const { SYSTEM_INSTRUCTION, schema, INTAKE_SYSTEM_INSTRUCTION, intakeSchema } = require('./intakeTool');
 const { buildPriceSearchPrompt } = require('./allowlist');
 const { extractPriceCandidates } = require('./grounding');
 const { validateMaterial, blankMaterial, text, number, check } = require('../quotes/model');
@@ -46,6 +46,55 @@ async function runIntakeTurn({quote:q,userMessage,plan}, models=ai.models) {
   }
 }
 
+async function runFullIntakeTurn({quote:q,userMessage,knownWorkers}, models=ai.models) {
+  const context = {
+    customer:q.customer, jobType:q.jobType, dimensions:q.dimensions,
+    baseDays:q.baseDays, bufferDays:q.bufferDays,
+    crew:q.crew.map(({name,dayRate})=>({name,dayRate})),
+    materials:q.materials.map(({name,specNotes,unit,quantityNeeded,packSize,wastePercent})=>
+      ({name,specNotes,unit,quantityNeeded,packSize,wastePercent})),
+    knownWorkers:(knownWorkers||[]).map(({name,dayRate})=>({name,dayRate})),
+  };
+  try {
+    const response = await models.generateContent({
+      model:GEMINI_MODEL,
+      contents:[
+        ...q.chatHistory.slice(-12).map(t=>({role:t.role,parts:[{text:t.text}]})),
+        {role:'user',parts:[{text:JSON.stringify({context,userMessage})}]}
+      ],
+      config:{systemInstruction:INTAKE_SYSTEM_INSTRUCTION,responseMimeType:'application/json',responseJsonSchema:intakeSchema}
+    });
+    const result = JSON.parse(response.text);
+    check(result.reply);
+    const extracted = {};
+    if (result.customer) {
+      const customer = {};
+      for (const k of ['name','address','phone','email']) {
+        if (result.customer[k]) customer[k] = text(result.customer[k],200);
+      }
+      if (Object.keys(customer).length) extracted.customer = customer;
+    }
+    if (result.jobType) extracted.jobType = text(result.jobType,4000);
+    if (result.dimensions) extracted.dimensions = text(result.dimensions);
+    if (result.baseDays != null) extracted.baseDays = number(result.baseDays,0.01,3650);
+    if (result.bufferDays != null) extracted.bufferDays = number(result.bufferDays,0,3650);
+    if (result.bufferNote) extracted.bufferNote = text(result.bufferNote,2000);
+    if (result.crew?.length) {
+      extracted.crew = result.crew.slice(0,30).map(({name,dayRate})=>({
+        name:text(name,100), dayRate: dayRate!=null ? number(dayRate,0.01) : null,
+      }));
+    }
+    extracted.materials = (result.materials || []).slice(0,30).map(({name,unit,quantityNeeded,packSize,wastePercent,specNotes})=>
+      validateMaterial(blankMaterial({name,unit,quantityNeeded,packSize,wastePercent,specNotes:specNotes || ''})));
+    return {reply:text(result.reply,8000),extracted};
+  } catch (err) {
+    if (err?.status) throw err; // a check() failure above - keep its message/status
+    // eslint-disable-next-line no-console
+    console.error('[gemini] runFullIntakeTurn failed:', err);
+    check(false,'Gemini could not process that. Check the key, model and quota, or retry.',502);
+  }
+}
+
 function matchesDomain(candidate,domain) {
   try {
     const url = new URL(candidate.sourceUrl);
@@ -78,4 +127,4 @@ async function searchMaterialPrice(context, models=ai.models) {
     report:results.map(({store,status})=>({store,status}))};
 }
 
-module.exports = {runIntakeTurn,searchMaterialPrice};
+module.exports = {runIntakeTurn,runFullIntakeTurn,searchMaterialPrice};

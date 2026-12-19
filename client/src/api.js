@@ -39,6 +39,7 @@ export const api = {
     ...q,chatHistory:undefined,materials:q.materials.map(({searchCandidates,searchReport,...m})=>m)
   })}),
   chat: (id,message,plan) => request('/quotes/'+id+'/chat',{method:'POST',body:JSON.stringify({message,plan})}),
+  intakeChat: (id,message) => request('/quotes/'+id+'/intake-chat',{method:'POST',body:JSON.stringify({message})}),
   reopen: id => request('/quotes/'+id+'/reopen',{method:'POST'}),
   searchMaterialPrice: (id, materialId) => request(`/quotes/${id}/materials/${materialId}/search`, { method: 'POST' }),
   getTotals: (id) => request(`/quotes/${id}/totals`),

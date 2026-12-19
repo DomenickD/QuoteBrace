@@ -31,6 +31,12 @@ function priceFixtureFor(materialName) {
   return loadJson('price-search-vanity-cabinet.json');
 }
 
+// Fill-out-with-Gemini intake always requires a live key (see client.js) - this
+// stub only exists so the dispatcher has something to call if that guard is ever bypassed.
+async function runFullIntakeTurn() {
+  throw Object.assign(new Error(), {publicMessage:'Configure GEMINI_API_KEY to enable the assistant.',status:503});
+}
+
 async function searchMaterialPrice({ material }) {
   const fixture = priceFixtureFor(material && material.name);
   return { isFixture: true, candidates: fixture.candidates };
@@ -40,4 +46,4 @@ function getDefaultMaterialTemplate() {
   return intakeScript.defaultMaterialTemplate;
 }
 
-module.exports = { runIntakeTurn, searchMaterialPrice, getDefaultMaterialTemplate };
+module.exports = { runIntakeTurn, runFullIntakeTurn, searchMaterialPrice, getDefaultMaterialTemplate };

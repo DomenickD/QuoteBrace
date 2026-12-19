@@ -15,6 +15,10 @@ async function runIntakeTurn(args) {
   return getActiveClient().runIntakeTurn(args);
 }
 
+async function runFullIntakeTurn(args) {
+  return getActiveClient().runFullIntakeTurn(args);
+}
+
 async function searchMaterialPrice(args) {
   return getActiveClient().searchMaterialPrice(args);
 }
@@ -27,4 +31,4 @@ function getDefaultMaterialTemplate() {
   return fixtureClient.getDefaultMaterialTemplate();
 }
 
-module.exports = { runIntakeTurn, searchMaterialPrice, isUsingFixtures, getDefaultMaterialTemplate };
+module.exports = { runIntakeTurn, runFullIntakeTurn, searchMaterialPrice, isUsingFixtures, getDefaultMaterialTemplate };

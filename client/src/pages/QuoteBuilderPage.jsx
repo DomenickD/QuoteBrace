@@ -57,6 +57,8 @@ export default function QuoteBuilderPage() {
   const [proposal,setProposal]=useState(null);
   const [preview,setPreview]=useState(null);
   const [filter,setFilter]=useState('');
+  const [intakeMsg,setIntakeMsg]=useState('');
+  const [intakeOpen,setIntakeOpen]=useState(false);
   const addWorkerRef=useRef(null);
   const {workers,live}=settings;
 
@@ -85,8 +87,10 @@ export default function QuoteBuilderPage() {
   function saved(data) { setQ(data); setDirty(false); return data; }
   function open(request) {
     run(async()=>{
-      saved(await request());
-      setProposal(null); setWorker({}); setMessage('');
+      const data=await request();
+      saved(data);
+      setProposal(null); setWorker({}); setMessage(''); setIntakeMsg('');
+      setIntakeOpen(!data.jobType);
       window.scrollTo(0,0);
     },'Opening…');
   }
@@ -139,6 +143,13 @@ export default function QuoteBuilderPage() {
       document.getElementById('chat').scrollIntoView({block:'nearest'});
     },'Gemini is reviewing the job…');
   }
+  function sendIntake() {
+    run(async()=>{
+      const result=await api.intakeChat(q.id,intakeMsg);
+      saved(result.quote);
+      setIntakeMsg('');
+    },'Gemini is filling out the form…');
+  }
   function compare(index) {
     run(async()=>{
       const data=await save();
@@ -171,6 +182,19 @@ export default function QuoteBuilderPage() {
         </> : <button onClick={()=>run(save)}>Save draft</button>}
       </div>
     </header>
+    {!locked && live && <section className="intake">
+      <div className="row"><div><small>Gemini</small><h2>✦ Fill out with Gemini</h2></div>
+        <button className="link" onClick={()=>setIntakeOpen(o=>!o)}>{intakeOpen?'Hide':'Talk to Gemini'}</button></div>
+      {intakeOpen && <>
+        <p>Describe the job in your own words - customer, address, scope, dimensions, crew and rates,
+          materials - I'll fill in the form as we go and ask if anything essential is missing.</p>
+        {[...q.chatHistory].reverse().find(t=>t.role==='model') &&
+          <div className="bubble model">{[...q.chatHistory].reverse().find(t=>t.role==='model').text}</div>}
+        <textarea aria-label="Describe the job to Gemini" value={intakeMsg} onChange={e=>setIntakeMsg(e.target.value)}
+          placeholder="e.g. Quote for the Smiths at 123 Main St, replacing a deck, about 12x16, probably a week for me and Bob at $200/day"/>
+        <button disabled={!intakeMsg.trim()} onClick={sendIntake}>Send</button>
+      </>}
+    </section>}
     <div className="layout">
     <fieldset disabled={locked}>
       <section><small>01 / Intake</small><h2>Customer & job</h2>
