@@ -60,6 +60,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
 router.delete('/:id', asyncHandler(async (req, res) => {
   const quote = await loadOwnedQuote(req, res);
   if (!quote) return;
+  check(!quote.invoices?.length,'Quotes with invoices cannot be deleted.',409);
   await store.remove(quote.id);
   res.json({ ok: true });
 }));
@@ -83,6 +84,7 @@ router.post('/:id/intake-chat', asyncHandler(async (req,res) => {
   check(!gemini.isUsingFixtures(),'Configure GEMINI_API_KEY to enable the assistant.',503);
   const message = text(req.body.message,4000);
   check(message,'Enter a message.');
+  check(req.body.version===q.version,'Quote changed. Reopen it before continuing.',409);
   const knownWorkers = await store.workers(req.user.id);
   const result = await gemini.runFullIntakeTurn({quote:q,userMessage:message,knownWorkers});
   q.chatHistory.push({role:'user',text:message},{role:'model',text:result.reply});
@@ -111,22 +113,9 @@ router.post('/:id/intake-chat', asyncHandler(async (req,res) => {
     q.materials.push(m);
     newMaterials.push(m);
   }
-  for (const m of newMaterials) {
-    try {
-      const context = toSearchContext(q,m.id);
-      const priceResult = await gemini.searchMaterialPrice({...context,packSize:m.packSize});
-      m.searchReport = priceResult.report || [];
-      m.searchCandidates = priceResult.candidates;
-      m.searchedAt = new Date().toISOString();
-      if (m.priceStatus === 'unpriced') m.priceStatus = 'needs_confirmation';
-    } catch (err) {
-      // eslint-disable-next-line no-console
-      console.error(`[intake] price search failed for ${m.name}:`,err);
-    }
-  }
-
-  q.updatedAt = new Date().toISOString();
-  res.json({quote:await store.save(q),reply:result.reply});
+  check(q.materials.length<=100,'Too many materials. Limit the quote to 100 lines.');
+  for (const worker of q.crew) worker.days = q.baseDays==null ? null : q.baseDays+q.bufferDays;
+  res.json({quote:await store.save(q),reply:result.reply,newMaterials:newMaterials.map(m=>m.id)});
 }));
 
 router.post('/:id/materials/:materialId/search', asyncHandler(async (req, res) => {
@@ -208,6 +197,7 @@ router.post('/:id/finalize', asyncHandler(async (req, res) => {
   const { ready, errors } = calc.validateReadyToFinalize(quote);
   if (!quote.customer.name || !quote.jobType) errors.push('Enter the customer name and job scope.');
   if (!ready || errors.length) return res.status(409).json({ error: 'Quote is not ready to finalize.', errors });
+  check(quote.status==='draft','Already finalized.',409);
   quote.status = 'finalized';
   quote.finalizedAt = new Date().toISOString();
   await store.save(quote);
@@ -221,15 +211,37 @@ router.get('/:id/customer-view', asyncHandler(async (req, res) => {
   if (!totals.readyToFinalize.ready) {
     return res.status(409).json({ error: 'Quote is not ready for a customer view yet.', errors: totals.readyToFinalize.errors });
   }
-  res.json({
-    customer: quote.customer,
-    jobType: quote.jobType,
-    dimensions: quote.dimensions,
-    materialPreferences: quote.materialPreferences,
-    scopeSummary: quote.materials.map((m) => ({ name: m.name, quantityNeeded: m.quantityNeeded, unit: m.unit })),
-    total: totals.preTaxQuote,
-    generatedAt: new Date().toISOString(),
-  });
+  res.json(customerDocument(quote,totals));
+}));
+
+function customerDocument(quote,totals) {
+  return {
+    customer: quote.customer, jobType:quote.jobType, dimensions:quote.dimensions,
+    materialPreferences:quote.materialPreferences,
+    scopeSummary: quote.materials.map(({name,quantityNeeded,unit})=>({name,quantityNeeded,unit})),
+    total:totals.preTaxQuote, generatedAt:new Date().toISOString()
+  };
+}
+
+router.post('/:id/invoice', asyncHandler(async (req,res)=>{
+  const q = await loadOwnedQuote(req,res);
+  if (!q) return;
+  check(q.status==='finalized' && req.body.version===q.version,'Open the latest finalized quote first.',409);
+  const totals = calc.computeTotals(q);
+  check(totals.readyToFinalize.ready,'Review the quote before invoicing.',409);
+  q.invoices ||= [];
+  check(!q.invoices.some(i=>i.finalizedAt===q.finalizedAt),'Already invoiced.',409);
+  const issuer = text(req.body.issuer,200);
+  check(issuer,'Enter your business name.');
+  const terms = text(req.body.terms,500);
+  const tax = number(req.body.tax,0);
+  const total = calc.round2(totals.preTaxQuote + tax);
+  const paid = number(req.body.paid,0,total);
+  check(tax===calc.round2(tax) && paid===calc.round2(paid),'Enter amounts to the nearest cent.');
+  q.invoices.push({...customerDocument(q,totals), issuer, terms, tax, paid,
+    balance:calc.round2(total-paid), finalizedAt:q.finalizedAt,
+    number:'INV-'+require('node:crypto').randomUUID().slice(0,13).toUpperCase()});
+  res.status(201).json(await store.save(q));
 }));
 
 module.exports = router;

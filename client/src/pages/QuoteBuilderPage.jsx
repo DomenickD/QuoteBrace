@@ -59,6 +59,7 @@ export default function QuoteBuilderPage() {
   const [filter,setFilter]=useState('');
   const [intakeMsg,setIntakeMsg]=useState('');
   const [intakeOpen,setIntakeOpen]=useState(false);
+  const [billing,setBilling]=useState(null);
   const addWorkerRef=useRef(null);
   const {workers,live}=settings;
 
@@ -89,7 +90,7 @@ export default function QuoteBuilderPage() {
     run(async()=>{
       const data=await request();
       saved(data);
-      setProposal(null); setWorker({}); setMessage(''); setIntakeMsg('');
+      setBilling(null); setProposal(null); setWorker({}); setMessage(''); setIntakeMsg('');
       setIntakeOpen(!data.jobType);
       window.scrollTo(0,0);
     },'Opening…');
@@ -146,9 +147,17 @@ export default function QuoteBuilderPage() {
   }
   function sendIntake() {
     run(async()=>{
-      const result=await api.intakeChat(q.id,intakeMsg);
+      const draft=await save();
+      const result=await api.intakeChat(q.id,intakeMsg,draft.version);
       saved(result.quote);
       setIntakeMsg('');
+      setSettings(await api.settings());
+      for(const id of result.newMaterials || []) {
+        const m=result.quote.materials.find(item=>item.id===id);
+        setBusy('Draft saved · Comparing prices for '+m.name+'…');
+        await api.searchMaterialPrice(q.id,id);
+        saved(await api.getQuote(q.id));
+      }
     },'Gemini is filling out the form…');
   }
   function compare(index) {
@@ -162,14 +171,36 @@ export default function QuoteBuilderPage() {
       }
     },'Preparing search…');
   }
+  const invoices=q.invoices || [];
+  const current=invoices.find(i=>i.finalizedAt===q.finalizedAt);
+  function issueInvoice(e) {
+    e.preventDefault();
+    run(async()=>{
+      const data=saved(await api.invoice(q.id,{...billing,version:q.version}));
+      setBilling(null);
+      setPreview(data.invoices.at(-1));
+    });
+  }
   if (preview) return <section className="preview">
     <div className="row"><button onClick={()=>setPreview(null)}>Back to quote</button>
       <button onClick={()=>window.print()}>Print / PDF</button></div>
-    <small>QuoteBrace · Estimate</small><h1>{preview.customer.name}</h1>
+    {preview.number ? <>
+      <small>{preview.issuer}</small><h1>Invoice {preview.number}</h1>
+      <p>Issued {new Date(preview.generatedAt).toLocaleDateString()}</p>
+      <small>Bill to</small><h2>{preview.customer.name}</h2>
+    </> : <><small>QuoteBrace · Estimate</small><h1>{preview.customer.name}</h1></>}
     <p>{preview.customer.address}<br/>{preview.customer.email} {preview.customer.phone}</p>
     <h2>{preview.jobType}</h2><p>{preview.dimensions}</p>
     {preview.scopeSummary.map((m,i)=><p key={i}>{m.name} · {m.quantityNeeded} {m.unit}</p>)}
-    <h2>Pre-tax total {money(preview.total)}</h2></section>;
+    <hr/>
+    <h2>Pre-tax total {money(preview.total)}</h2>
+    {preview.number && <>
+      <p>Includes labor and materials · USD</p>
+      <p>Tax {money(preview.tax)} · Paid {money(preview.paid)}</p>
+      <h2>Balance due {money(preview.balance)}</h2>
+      <p style={{whiteSpace:'pre-wrap'}}>{preview.terms}</p>
+    </>}
+  </section>;
 
   return <fieldset disabled={!!busy}>{notice}
     <header>
@@ -178,11 +209,28 @@ export default function QuoteBuilderPage() {
       <div className="actions">
         {dirty && <button className="link" onClick={()=>open(()=>api.getQuote(q.id))}>Discard edits</button>}
         {locked ? <>
-          <button className="secondary" onClick={()=>run(async()=>saved(await api.reopen(q.id)))}>Edit quote</button>
+          <button className="secondary" onClick={()=>run(async()=>{saved(await api.reopen(q.id));setBilling(null);})}>Edit quote</button>
+          {!current && !billing && <button onClick={()=>setBilling({issuer:invoices.at(-1)?.issuer||'',tax:0,paid:0,terms:''})}>Create invoice</button>}
           <button onClick={()=>run(async()=>setPreview(await api.getCustomerView(q.id)),'Opening…')}>Customer view</button>
         </> : <button onClick={()=>run(save)}>Save draft</button>}
       </div>
     </header>
+    {!!invoices.length && <div className="actions">{invoices.map(i=>
+      <button className="secondary" key={i.number} onClick={()=>setPreview(i)}>View invoice {i.number}</button>)}</div>}
+    {locked && billing && <section><form onSubmit={issueInvoice}>
+      <small>Invoice · {q.customer.name}</small>
+      <h2>Quoted work · {money(totals.preTaxQuote)}</h2>
+      <p>{q.jobType}</p>
+      <p>Includes labor and materials. Issuing saves a permanent copy. Review amounts before printing.</p>
+      <Field label="Business name" required maxLength={200} value={billing.issuer} onChange={issuer=>setBilling({...billing,issuer})}/>
+      <div className="grid">
+        <Field label="Tax ($)" type="number" required min="0" step="0.01" value={billing.tax} onChange={tax=>setBilling({...billing,tax})}/>
+        <Field label="Already paid ($)" type="number" required min="0" step="0.01" value={billing.paid} onChange={paid=>setBilling({...billing,paid})}/>
+      </div>
+      <label>Payment terms and contact details<textarea maxLength={500} value={billing.terms} onChange={e=>setBilling({...billing,terms:e.target.value})}/></label>
+      <h2>Balance due {money(totals.preTaxQuote+billing.tax-billing.paid)}</h2>
+      <div className="actions"><button>Issue invoice</button><button type="button" className="secondary" onClick={()=>setBilling(null)}>Cancel</button></div>
+    </form></section>}
     {!locked && live && <section className="intake">
       <div className="row"><div><small>Gemini</small><h2>✦ Fill out with Gemini</h2></div>
         <button className="link" onClick={()=>setIntakeOpen(o=>!o)}>{intakeOpen?'Hide':'Talk to Gemini'}</button></div>

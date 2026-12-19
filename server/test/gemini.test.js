@@ -41,3 +41,17 @@ test('planning excludes contact and worker names, returns an unpriced proposal o
   assert.equal(result.suggestion.bufferDays,0.5);
   assert.equal(result.suggestion.materials[0].unitPrice,null);
 });
+test('autofill retries a deadline once and preserves quota errors',async()=>{
+  const {runFullIntakeTurn}=require('../src/gemini/realClient');
+  const args={quote:createQuote('tester'),userMessage:'one day slab'};
+  let calls=0;
+  const result=await runFullIntakeTurn(args,{async generateContent(){
+    if (!calls++) throw Object.assign(new Error(),{status:504});
+    return {text:JSON.stringify({reply:'Thickness?',baseDays:1})};
+  }});
+  assert.equal(result.extracted.baseDays,1);
+  assert.equal(calls,2);
+  await assert.rejects(runFullIntakeTurn(args,{async generateContent(){
+    throw Object.assign(new Error(),{status:429});
+  }}),{status:429});
+});

@@ -5,14 +5,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 
-if (!process.env.DATABASE_URL) {
-  throw new Error('DATABASE_URL must point at a reachable Postgres instance to run tests.');
-}
-const TEST_SCHEMA = `test_${crypto.randomUUID().replace(/-/g,'')}`;
-const dbUrl = new URL(process.env.DATABASE_URL);
-dbUrl.searchParams.set('options', `-c search_path=${TEST_SCHEMA},public`);
-process.env.DATABASE_URL = dbUrl.toString();
-
+delete process.env.DATABASE_URL;
 const TEST_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'quotebrace-test-'));
 process.env.DATA_DIR = TEST_DATA_DIR;
 process.env.SESSION_SECRET = 'test-secret-do-not-use-in-prod';
@@ -21,6 +14,7 @@ process.env.SEED_PASSWORD = 'testpass123';
 process.env.NODE_ENV = 'test';
 delete process.env.GEMINI_API_KEY; // force fixture mode for this test run
 
+require('../../e2e/database');
 const { createApp } = require('../src/app');
 const { ensureSeedUser } = require('../src/auth/users');
 const { pool, migrate } = require('../src/db');
@@ -37,7 +31,6 @@ function authedFetch(urlPath, options = {}) {
 }
 
 before(async () => {
-  await pool.query(`CREATE SCHEMA "${TEST_SCHEMA}"`);
   await migrate();
   await ensureSeedUser();
   const app = createApp();
@@ -56,7 +49,6 @@ before(async () => {
 
 after(async () => {
   await new Promise((resolve) => server.close(resolve));
-  await pool.query(`DROP SCHEMA "${TEST_SCHEMA}" CASCADE`);
   await pool.end();
   fs.rmSync(TEST_DATA_DIR, { recursive: true, force: true });
 });
@@ -155,7 +147,15 @@ test('saved workers, buffered costs, edit conflicts, reopening and persistence',
   assert.equal(totals.estimatedCost,775);
   const finalized=await request(path+'/finalize');
   await request(path,finalized,'PUT',409);
+  const bill={version:finalized.version,issuer:'Example',tax:5,paid:100,terms:'Due on receipt'};
+  await request(path+'/invoice',{...bill,paid:5000},'POST',400);
+  const issued=await request(path+'/invoice',bill,'POST',201);
+  assert.equal(issued.invoices[0].balance,938.33);
+  assert.equal(issued.invoices[0].crew,undefined);
+  await request(path+'/invoice',{...bill,version:issued.version},'POST',409);
   const reopened=await request(path+'/reopen');
+  await request(path+'/invoice',{...bill,version:reopened.version},'POST',409);
+  assert.deepEqual(reopened.invoices,issued.invoices);
   const edited=await request(path,{...reopened,dimensions:'10 ft'},'PUT');
   assert.equal(edited.crew[0].dayRate,300);
   const { rows } = await pool.query('SELECT body FROM quotes WHERE id=$1', [q.id]);

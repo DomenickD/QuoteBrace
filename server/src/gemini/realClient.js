@@ -11,6 +11,30 @@ const stores = [
   ["Lowe's",'lowes.com'], ['Home Depot','homedepot.com'], ['Mobile Home Depot','mobilehomedepot.net']
 ];
 
+async function generateEstimate(models, request) {
+  const fast = /^gemini-3.*flash/.test(request.model);
+  const config = {
+    ...request.config,
+    ...(fast && {thinkingConfig:{thinkingLevel:'MINIMAL'}}),
+    httpOptions:{timeout:65000}
+  };
+  for (let attempt=0; ; attempt++) {
+    try {
+      return await models.generateContent({...request,config});
+    } catch (err) {
+      const status = err.status || err.code;
+      const timeout = [408,504].includes(status) || ['AbortError','TimeoutError'].includes(err.name);
+      console.warn('[gemini] estimate request failed', {status,attempt});
+      if (!attempt && (timeout || [502,503].includes(status))) continue;
+      if (timeout) check(false,'Gemini timed out twice. Your message is still here. Retry or continue manually.',504);
+      if (status===429) check(false,'Gemini usage limit reached. Try later or continue manually.',429);
+      if ([401,403,404].includes(status)) check(false,'Gemini access failed. Ask the administrator to check the project, key and model.',502);
+      if ([502,503].includes(status)) check(false,'Gemini is temporarily unavailable. Retry shortly or continue manually.',503);
+      throw err;
+    }
+  }
+}
+
 async function runIntakeTurn({quote:q,userMessage,plan}, models=ai.models) {
   const context = {
     job:q.jobType, dimensions:q.dimensions, workers:q.crew.length, idealDays:q.baseDays,
@@ -20,7 +44,7 @@ async function runIntakeTurn({quote:q,userMessage,plan}, models=ai.models) {
       ({name,specNotes,unit,quantityNeeded,packSize,wastePercent,unitPrice}))
   };
   try {
-    const response = await models.generateContent({
+    const response = await generateEstimate(models,{
       model:GEMINI_MODEL,
       contents:[
         ...q.chatHistory.slice(-12).map(t=>({role:t.role,parts:[{text:t.text}]})),
@@ -41,7 +65,7 @@ async function runIntakeTurn({quote:q,userMessage,plan}, models=ai.models) {
   } catch (err) {
     if (err?.publicMessage) throw err; // a check() failure above - keep its message/status
     // eslint-disable-next-line no-console
-    console.error('[gemini] runIntakeTurn failed:', err);
+    console.error('[gemini] runIntakeTurn failed:', err.name, err.status);
     check(false,'Gemini could not return a valid estimate. Check the key, model and quota, or retry.',502);
   }
 }
@@ -56,7 +80,7 @@ async function runFullIntakeTurn({quote:q,userMessage,knownWorkers}, models=ai.m
     knownWorkers:(knownWorkers||[]).map(({name,dayRate})=>({name,dayRate})),
   };
   try {
-    const response = await models.generateContent({
+    const response = await generateEstimate(models,{
       model:GEMINI_MODEL,
       contents:[
         ...q.chatHistory.slice(-12).map(t=>({role:t.role,parts:[{text:t.text}]})),
@@ -90,7 +114,7 @@ async function runFullIntakeTurn({quote:q,userMessage,knownWorkers}, models=ai.m
   } catch (err) {
     if (err?.publicMessage) throw err; // a check() failure above - keep its message/status
     // eslint-disable-next-line no-console
-    console.error('[gemini] runFullIntakeTurn failed:', err);
+    console.error('[gemini] runFullIntakeTurn failed:', err.name, err.status);
     check(false,'Gemini could not process that. Check the key, model and quota, or retry.',502);
   }
 }
@@ -119,7 +143,7 @@ async function searchMaterialPrice(context, models=ai.models) {
       return {store,matches,status:matches.length?'Found':'No cited price'};
     } catch (err) {
       // eslint-disable-next-line no-console
-      console.error(`[gemini] price search failed for ${store}:`, err);
+      console.error(`[gemini] price search failed for ${store}:`, err.name, err.status);
       return {store,matches:[],status:'Search failed'};
     }
   }));

@@ -13,6 +13,6 @@ module.exports = {
   SEED_PASSWORD: process.env.SEED_PASSWORD,
   DATABASE_URL: process.env.DATABASE_URL,
   GEMINI_API_KEY: process.env.GEMINI_API_KEY,
-  GEMINI_MODEL: process.env.GEMINI_MODEL || 'gemini-3.5-flash',
+  GEMINI_MODEL: process.env.GEMINI_MODEL || 'gemini-3.1-flash-lite',
   CLIENT_DIST_DIR: path.resolve(process.cwd(), 'client', 'dist'),
 };

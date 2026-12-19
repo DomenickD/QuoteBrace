@@ -5,7 +5,7 @@ Private contractor estimates with React, Express and Postgres. Run from the repo
 ## Local setup
 
 1. Run `npm ci`. Copy .env.example to .env if needed. Set DATABASE_URL to a reachable Postgres instance (tables are created automatically on first start). Generate SESSION_SECRET using the command in the example. Set SEED_USERNAME and a unique SEED_PASSWORD. The user is created on first start. Changing the seed later does not reset the password.
-2. Set GEMINI_API_KEY in the server environment for planning, chat and price lookup. Use GEMINI_MODEL=gemini-3.5-flash or another model supporting structured responses and Google Search. Restart after changes. Manual estimates work without a key.
+2. Set GEMINI_API_KEY in the server environment for planning, chat and price lookup. Use GEMINI_MODEL=gemini-3.1-flash-lite or another model supporting structured responses and Google Search. Restart after changes. Manual estimates work without a key.
 3. Run `npm run dev:server` and `npm run dev:client` in separate terminals. Visit http://localhost:5173. Run `npm test` and `npm run build` before deploying.
 
 ## Workflow
@@ -29,3 +29,8 @@ Provision a Postgres database on Railway and set DATABASE_URL on this service to
 Attach a [persistent volume](https://docs.railway.com/volumes) at /data and set DATA_DIR=/data. Back up the volume. It holds session files only. Avoid committing any data files.
 
 Set a fresh random SESSION_SECRET and the Gemini variables in Railway. Seed the owner with a unique password of at least 15 characters and at most 72 UTF-8 bytes. Remove both seed variables after verifying sign-in. There is no public registration. Production cookies require HTTPS.
+## Invoices and checks
+
+On a finalized quote, select Create invoice. Enter the issuer, tax amount, payments already received and terms. Issue invoice saves a numbered snapshot in the quote. Print / PDF opens browser printing. Reopening and finalizing another revision allows a new invoice and retains earlier copies. Payments are entered manually.
+
+Use Node 24 and Chrome. Run npm test for isolated server tests and npm run test:e2e for desktop and mobile Chrome workflows. Both use in-memory Postgres (PGlite) and simulated AI responses. The optional node scripts/check-gemini.js uses the configured live key with synthetic data and may incur usage. Autofill sends customer fields, conversation, worker names and rates to Gemini. New materials are saved before the browser runs store searches. If interrupted, use Compare all prices to resume.

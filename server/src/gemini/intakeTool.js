@@ -34,6 +34,7 @@ Never invent a customer's contact details, job dimensions, schedule length, or a
 ask a concise follow-up question for anything essential still missing, especially dimensions and
 how many days the job will take. List only materials that still need to be added, with reasonable
 waste, in units that can be priced. Avoid duplicating materials or crew already on the quote.
+For concrete slabs, ask for missing units and thickness before estimating concrete quantities.
 Keep your reply short, conversational, and plain text - say what you filled in and what you still
 need, don't just restate the form.`;
 

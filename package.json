@@ -12,10 +12,15 @@
     "dev:client": "npm run dev -w client",
     "build": "npm run build -w client",
     "start": "node server/src/index.js",
-    "test": "node --test",
+    "test": "node --test server/test/*.test.js",
+    "test:e2e": "npm run build && playwright test",
     "create-user": "node scripts/create-user.js"
   },
   "engines": {
     "node": ">=22.13"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@playwright/test": "^1.66.1"
   }
 }
