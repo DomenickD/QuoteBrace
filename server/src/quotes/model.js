@@ -34,7 +34,7 @@ function createQuote(ownerUserId, seedMaterialTemplate) {
 
     customer: { name:'', address:'', phone:'', email:'' },
     jobType: '',
-    baseDays: 1,
+    baseDays: null, // forces an explicit entry - no silent default job length
     bufferDays: 0,
     bufferNote: '',
     dimensions: '',
@@ -54,8 +54,8 @@ function check(condition, publicMessage = 'Check numeric fields and required val
   if (!condition) throw Object.assign(new Error(), {publicMessage,status});
 }
 
-function number(value, min = 0, max = 10000000) {
-  check(Number.isFinite(value) && value >= min && value <= max);
+function number(value, min = 0, max = 10000000, message) {
+  check(Number.isFinite(value) && value >= min && value <= max, message);
   return value;
 }
 
@@ -88,7 +88,7 @@ function updateDraft(q,data,workers) {
   q.jobType = text(data.jobType,4000);
   q.dimensions = text(data.dimensions);
   q.preferredStore = text(data.preferredStore || '',100);
-  q.baseDays = number(data.baseDays,0.01,3650);
+  q.baseDays = number(data.baseDays,0.01,3650,'Enter how many days the job will take.');
   q.bufferDays = number(data.bufferDays,0,3650);
   q.bufferNote = text(data.bufferNote || '',2000);
   assumptions(q,data);

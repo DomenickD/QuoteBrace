@@ -1,8 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { computeTotals, materialLineTotal } from '../../../server/src/quotes/calc.mjs';
 
 const money = n => n == null ? '—' : n.toLocaleString('en-US',{style:'currency',currency:'USD'});
+const shortName = name => {
+  const parts = (name||'').trim().split(/\s+/);
+  return parts.length>1 ? `${parts[0]} ${parts[parts.length-1][0]}.` : parts[0]||'';
+};
 const blank = () => ({id:crypto.randomUUID(), name:'', specNotes:'', unit:'each', quantityNeeded:1,
   packSize:1, wastePercent:0, unitPrice:null, priceStatus:'unpriced'});
 const planPrompt = 'Plan the extra crew days and missing materials for this job. Explain the risks.';
@@ -53,6 +57,7 @@ export default function QuoteBuilderPage() {
   const [proposal,setProposal]=useState(null);
   const [preview,setPreview]=useState(null);
   const [filter,setFilter]=useState('');
+  const addWorkerRef=useRef(null);
   const {workers,live}=settings;
 
   async function run(task,label='Saving…') {
@@ -120,6 +125,7 @@ export default function QuoteBuilderPage() {
       setSettings(await api.settings());
       setWorker({});
       change({crew:[...q.crew.filter(c=>c.id!==w.id),w]});
+      addWorkerRef.current?.close();
     });
   }
   function ask(plan) {
@@ -174,16 +180,21 @@ export default function QuoteBuilderPage() {
         <div className="grid">{field('dimensions','Dimensions (optional)')}{field('preferredStore','Store area / ZIP (optional)')}</div>
       </section>
       <section><small>02 / Labor</small><h2>Crew & schedule</h2>
-        <details><summary>{q.crew.length? q.crew.map(w=>w.name).join(', '):'Choose workers'}</summary>
-          {!workers.length && <p>Add a worker below to start your roster.</p>}
-          {workers.map(w=><label key={w.id} className="check"><input type="checkbox" checked={q.crew.some(c=>c.id===w.id)} onChange={()=>select(w)}/>
-            {w.name} · {money(w.dayRate)}/day</label>)}
-        </details>
-        {!locked && <details open={!workers.length || undefined}><summary>+ Add or update worker</summary>
+        {!workers.length && <p>Add a worker to start your roster.</p>}
+        <div className="worker-bubbles">
+          {workers.map(w=><button type="button" key={w.id}
+            className={'bubble-select'+(q.crew.some(c=>c.id===w.id)?' selected':'')}
+            onClick={()=>select(w)}>{shortName(w.name)}</button>)}
+          {!locked && <button type="button" className="bubble-select add" onClick={()=>addWorkerRef.current?.showModal()}>+ Add worker</button>}
+        </div>
+        <dialog ref={addWorkerRef} className="worker-dialog">
+          <h2>Add or update worker</h2>
           <p>Use an existing name to update the saved rate and this job.</p>
           <div className="grid"><Field label="Worker name" value={worker.name} onChange={name=>setWorker({...worker,name})}/>
             <Field label="Daily pay ($)" type="number" value={worker.dayRate} onChange={dayRate=>setWorker({...worker,dayRate})}/></div>
-          <button onClick={saveWorker}>Save & select</button></details>}
+          <div className="row"><button type="button" onClick={saveWorker}>Save & select</button>
+            <button type="button" className="link" onClick={()=>addWorkerRef.current?.close()}>Cancel</button></div>
+        </dialog>
         <div className="grid">{q.crew.map(w=><Field key={w.id} label={w.name+' · $/day this job'} type="number" value={w.dayRate}
           onChange={dayRate=>change({crew:q.crew.map(c=>c.id===w.id?{...c,dayRate}:c)})}/>)}</div>
         <div className="grid">{field('baseDays','Days without delays','number')}{field('bufferDays','Extra buffer days','number')}</div>

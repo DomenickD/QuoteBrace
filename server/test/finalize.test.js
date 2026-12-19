@@ -73,6 +73,7 @@ test('finalize is blocked until all materials are confirmed and assumptions are 
   assert.equal(draft.materials.length,0);
   draft.customer.name='Dana';
   draft.jobType='Vanity install';
+  draft.baseDays=1;
   draft.materials=[require('../src/quotes/model').blankMaterial({name:'Vanity'})];
   const quote = await (await authedFetch('/api/quotes/'+draft.id,{method:'PUT',body:JSON.stringify(draft)})).json();
   const materialId = quote.materials[0].id;

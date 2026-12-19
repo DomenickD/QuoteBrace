@@ -34,6 +34,16 @@ label{font-size:13px;font-weight:600;display:block;margin:0 0 14px}
 input,textarea{margin-top:5px}
 .check{margin:10px}
 .check input{width:auto;accent-color:var(--green)}
+.worker-bubbles{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 18px}
+.bubble-select{background:white;color:var(--green);border:1px solid var(--border);border-radius:999px;
+  padding:8px 16px;font-weight:600;font-size:13px}
+.bubble-select:hover{filter:none;background:#ecf5ef}
+.bubble-select.selected{background:var(--green);color:white;border-color:var(--green)}
+.bubble-select.add{color:#586e68;border-style:dashed}
+dialog{border:none;border-radius:17px;padding:clamp(18px,3vw,30px);box-shadow:0 22px 54px #152d3022;
+  width:min(410px,92%);color:#193434}
+dialog::backdrop{background:#15282696}
+dialog .row{justify-content:flex-start;margin-top:16px}
 article,.candidate,.entry{border-top:1px solid var(--border);padding:16px 0;margin-top:12px}
 article .row{margin-bottom:10px}
 .candidate button{display:block;margin-top:6px}
