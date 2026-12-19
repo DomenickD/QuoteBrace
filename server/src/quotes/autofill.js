@@ -50,4 +50,18 @@ function measuredJob(measurements,previous,tools,area){
   const lines=calculate(job,length,width,waste,values);
   return {lines,calculation:{job,length,width,waste,values}};
 }
-module.exports={packs,matchPack,suggest,reference,measuredJob};
+// A measured job has one calculator quantity per supply. Gemini can repeat it
+// with a different pack or description, so compare roles only against calculated lines.
+function extras(materials,lines){
+  const role=name=>{
+    const normalized=name.toLowerCase().trim().replace(/[-_ ]+/g,' ').replace(/s$/,'');
+    if(/^(?:wood(?:en)? |concrete )?form(?:ing)? (board|stake)$/.test(normalized)){
+      return normalized.endsWith('stake')?'form stake':'form board';
+    }
+    if(/^(?:bagged )?(?:concrete|cement)(?: mix| bag)?$/.test(normalized))return 'concrete mix';
+    return normalized;
+  };
+  const calculated=new Set(lines.map(m=>role(m.name)));
+  return materials.filter(m=>!calculated.has(role(m.name)));
+}
+module.exports={extras,packs,matchPack,suggest,reference,measuredJob};

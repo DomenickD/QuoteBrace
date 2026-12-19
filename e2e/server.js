@@ -9,6 +9,10 @@ gemini.photo=async kind=>kind==='receipt'?{store:'Home Depot',date:new Date().to
   lines:[{name:'Sample product',count:2,unitPrice:20}]}:{description:'Replace cracked tile'};
 gemini.runFullIntakeTurn=async({userMessage})=>userMessage.startsWith('Measured slab')
   ? {reply:'Review the slab',extracted:{jobType:'Slab',dimensions:userMessage,baseDays:2,
+      materials:[
+        blankMaterial({name:'Form board',unit:'ft',quantityNeeded:40,packSize:8,specNotes:'Lumber'}),
+        blankMaterial({name:'Form stake',quantityNeeded:12,packSize:1,specNotes:'Wood'})
+      ],
       crew:[{name:'Slab Worker',dayRate:160}],measurements:{job:'Concrete',lengthFt:userMessage.endsWith('12')?12:10,widthFt:10,thicknessIn:4}}}
   :userMessage==='Slab calculator'
   ? {reply:'Review measurements',extracted:{jobType:'Slab',dimensions:'12 x 14 ft',measurements:{job:'Concrete',lengthFt:12,widthFt:14,thicknessIn:5}}}

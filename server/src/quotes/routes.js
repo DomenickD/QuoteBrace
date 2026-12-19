@@ -5,7 +5,7 @@ const workshop = require('./workshop');
 const calc = require('./calc.mjs');
 const gemini = require('../gemini/client');
 const {choices,key} = require('./estimate.mjs');
-const {suggest,measuredJob}=require('./autofill');
+const {extras,suggest,measuredJob}=require('./autofill');
 
 const router = express.Router();
 
@@ -174,9 +174,11 @@ router.post('/:id/intake-chat', asyncHandler(async (req,res) => {
     q.materials.push(line);
     newMaterials.push(line);
   };
+  let additions=ex.materials||[];
   if(ex.measurements){
     const {lines,calculation}=measuredJob(ex.measurements,q.calculation,tools,q.preferredStore);
     check(lines.length,'Check the measurements before calculating supplies.');
+    additions=extras(additions,lines);
     const changed=['job','length','width','waste'].some(k=>calculation[k]!==q.calculation?.[k])||
       Object.keys(calculation.values).some(k=>calculation.values[k]!==q.calculation?.values[k]);
     q.calculation=calculation;
@@ -199,7 +201,7 @@ router.post('/:id/intake-chat', asyncHandler(async (req,res) => {
       }
     }
   }
-  for (const m of ex.materials || []) append(m);
+  for (const m of additions) append(m);
   check(q.materials.length<=100,'Too many materials. Limit the quote to 100 lines.');
   for (const worker of q.crew) worker.days = q.baseDays==null ? null : q.baseDays+q.bufferDays;
   res.json({quote:await store.save(q),reply:result.reply,newMaterials:newMaterials.map(m=>m.id)});

@@ -15,6 +15,7 @@ test('Gemini intake calculates supplies and keeps starter prices pending until r
   await page.getByLabel('Customer name').fill('Sample');
   await send('Measured slab 10');
   const review=page.locator('.price-review');
+  await expect(page.getByLabel('Material',{exact:true})).toHaveCount(3);
   await expect(review).toContainText('62 packs of 0.6 cu ft');
   await expect(review).toContainText('1 pack of 20 each');
   await expect(review).toContainText('$451.77');

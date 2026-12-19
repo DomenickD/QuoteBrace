@@ -108,3 +108,13 @@ test('concrete and paint jobs respect stated inputs and individual stake pricing
   const painted=measuredJob({job:'Painting',lengthFt:35,widthFt:10,coats:3});
   assert.equal(painted.lines[0].quantityNeeded,3);
 });
+
+test('calculated lines take precedence over repeated Gemini packs while distinct extras survive',()=>{
+  const {extras}=require('../src/quotes/autofill');
+  const lines=calculate('Concrete',10,10,10,jobs.Concrete);
+  const additional=[{name:'Wood glue'},{name:'Gravel base'}];
+  const returned=[{name:'Form board',specNotes:'2x6'},{name:'Form stake',packSize:20,specNotes:'wood'},
+    {name:'Wooden form stakes'},{name:'Concrete bags'},...additional];
+  assert.deepEqual(extras(returned,lines),additional);
+  assert.deepEqual(extras(returned,[]),returned);
+});
