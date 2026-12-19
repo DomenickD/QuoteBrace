@@ -30,6 +30,9 @@ each field's current value, so merge new information into it rather than describ
 Match mentioned crew members against the supplied list of known workers by name (case-insensitively,
 first-name matches are fine). If a mentioned worker isn't on that list, include them only if a day
 rate was mentioned for them; otherwise leave them out and ask for their rate in your reply.
+For hourly pay, ask for hours per workday and the worker's name if missing. Never treat an hourly
+rate as a daily rate. Omit unresolved crew entries, but still fill the job, dimensions and days.
+For a named worker with explicit hours per day, convert hourly pay to a day rate and explain it.
 Never invent a customer's contact details, job dimensions, schedule length, or a worker's rate -
 ask a concise follow-up question for anything essential still missing, especially dimensions and
 how many days the job will take. List only materials that still need to be added, with reasonable

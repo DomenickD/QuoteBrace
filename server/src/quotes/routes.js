@@ -84,7 +84,13 @@ router.post('/:id/intake-chat', asyncHandler(async (req,res) => {
   check(!gemini.isUsingFixtures(),'Configure GEMINI_API_KEY to enable the assistant.',503);
   const message = text(req.body.message,4000);
   check(message,'Enter a message.');
-  check(req.body.version===q.version,'Quote changed. Reopen it before continuing.',409);
+  // Tabs opened before versioned intake omit version. Only a newly inserted
+  // quote is safe to accept this way. store.save still checks concurrent edits.
+  if (req.body.version === undefined) {
+    check(q.version===1,'This tab is out of date. Copy your message and refresh QuoteBrace before continuing.',409);
+  } else {
+    check(req.body.version===q.version,'Quote changed. Reopen it before continuing.',409);
+  }
   const knownWorkers = await store.workers(req.user.id);
   const result = await gemini.runFullIntakeTurn({quote:q,userMessage:message,knownWorkers});
   q.chatHistory.push({role:'user',text:message},{role:'model',text:result.reply});

@@ -30,10 +30,12 @@ function createApp() {
   app.get('/api/health', (req, res) => res.json({ ok: true }));
 
   if (IS_PRODUCTION && fs.existsSync(CLIENT_DIST_DIR)) {
-    app.use(express.static(CLIENT_DIST_DIR));
+    app.use(express.static(CLIENT_DIST_DIR, {setHeaders(res,file) {
+      if (file.endsWith('.html')) res.set('Cache-Control','no-store');
+    }}));
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api/')) return next();
-      res.sendFile(path.join(CLIENT_DIST_DIR, 'index.html'));
+      res.set('Cache-Control','no-store').sendFile(path.join(CLIENT_DIST_DIR, 'index.html'));
     });
   }
 

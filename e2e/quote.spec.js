@@ -75,3 +75,25 @@ test('manual entry, roster, incomplete schedule, bulk search and discard',async(
   await click('Send message');
   await click('Dismiss');
 });
+
+test('first intake from a pre-deployment tab works, stale edits stay blocked',async({page})=>{
+  const message='I need a quote for a quick 10 x 10 cement slab with 1 worker paid at 20 an hour and it should take 2 days';
+  await page.route('**/intake-chat',route=>route.continue({postData:JSON.stringify({message})}));
+  await page.getByLabel('Describe the job to Gemini').fill(message);
+  const response=page.waitForResponse(r=>r.url().endsWith('/intake-chat'));
+  await page.getByRole('button',{name:'Send',exact:true}).click();
+  const first=await response;
+  expect(first.status()).toBe(200);
+  await expect(page.getByLabel('Scope of work')).toHaveValue('Concrete slab');
+  await expect(page.locator('.intake .model')).toContainText('What thickness?');
+  await expect(page.getByRole('button',{name:'Confirm $75.00'})).toBeEnabled();
+  for(const data of [{message},{message,version:1}]){
+    const res=await page.request.post(first.url(),{data});
+    expect(res.status()).toBe(409);
+  }
+  await page.unroute('**/intake-chat');
+  await page.getByLabel('Describe the job to Gemini').fill('4 inches');
+  const next=page.waitForResponse(r=>r.url().endsWith('/intake-chat'));
+  await page.getByRole('button',{name:'Send',exact:true}).click();
+  expect((await next).status()).toBe(200);
+});
