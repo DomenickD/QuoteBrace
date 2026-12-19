@@ -61,7 +61,8 @@ router.delete('/:id', asyncHandler(async (req, res) => {
   const quote = await loadOwnedQuote(req, res);
   if (!quote) return;
   check(!quote.invoices?.length,'Quotes with invoices cannot be deleted.',409);
-  await store.remove(quote.id);
+  check(req.body?.version===quote.version,'This quote changed. Reload before deleting.',409);
+  await store.remove(quote);
   res.json({ ok: true });
 }));
 
@@ -136,7 +137,9 @@ router.post('/:id/materials/:materialId/search', asyncHandler(async (req, res) =
   const result = await gemini.searchMaterialPrice({...context,packSize:material.packSize});
   material.searchReport = result.report || [];
 
-  material.searchCandidates = result.candidates;
+  if (result.candidates.length || !result.report?.some(r=>r.status==='Search quota reached')) {
+    material.searchCandidates = result.candidates;
+  }
   material.searchedAt = new Date().toISOString();
   if (material.priceStatus === 'unpriced') material.priceStatus = 'needs_confirmation';
   quote.updatedAt = new Date().toISOString();

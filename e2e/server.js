@@ -9,7 +9,9 @@ gemini.runFullIntakeTurn=async()=>({reply:'What thickness?',extracted:{
   jobType:'Concrete slab',dimensions:'10 x 10 ft',baseDays:1,
   crew:[{name:'Test Worker',dayRate:300}],materials:[blankMaterial({name:'Forms'})]}});
 gemini.runIntakeTurn=async()=>({reply:'Allow for weather',suggestion:{bufferDays:1,materials:[]}});
-gemini.searchMaterialPrice=async()=>({report:[{store:'Home Depot',status:'Found'}],
+gemini.searchMaterialPrice=async({material})=>material.name==='Concrete'
+  ? {report:[{store:'Home Depot',status:'Search quota reached'}],candidates:[]}
+  : ({report:[{store:'Home Depot',status:'Found'}],
   candidates:[{store:'Home Depot',productName:'Forms',sourceTitle:'Forms',sourceUrl:'https://homedepot.com/',unitPrice:75}]});
 (async()=>{
   await require('../server/src/db').migrate();

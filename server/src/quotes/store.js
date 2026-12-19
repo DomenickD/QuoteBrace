@@ -41,8 +41,11 @@ async function saveWorker(owner,name,dayRate) {
   return rows[0];
 }
 
-async function remove(id) {
-  await pool.query('DELETE FROM quotes WHERE id=$1', [id]);
+async function remove(q) {
+  const result = await pool.query(
+    `DELETE FROM quotes WHERE id=$1 AND owner=$2 AND (body->>'version')::int=$3`,
+    [q.id,q.ownerUserId,q.version]);
+  if (!result.rowCount) throw Object.assign(new Error(), {status:409, publicMessage:'This quote changed. Reload before deleting.'});
 }
 
 module.exports = { save, get, listByOwner, workers, saveWorker, remove };

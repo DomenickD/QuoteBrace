@@ -156,6 +156,7 @@ test('saved workers, buffered costs, edit conflicts, reopening and persistence',
   const reopened=await request(path+'/reopen');
   await request(path+'/invoice',{...bill,version:reopened.version},'POST',409);
   assert.deepEqual(reopened.invoices,issued.invoices);
+  await request(path,{version:reopened.version},'DELETE',409);
   const edited=await request(path,{...reopened,dimensions:'10 ft'},'PUT');
   assert.equal(edited.crew[0].dayRate,300);
   const { rows } = await pool.query('SELECT body FROM quotes WHERE id=$1', [q.id]);

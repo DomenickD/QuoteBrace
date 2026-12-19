@@ -14,7 +14,7 @@ Create a quote, enter the customer and scope, and select workers. Adding the sam
 
 Use **Suggest buffer & materials** to review a proposed allowance and supplies. Apply suggestions to the draft and check quantities. Chat uses the last 12 messages and estimate details including aggregate labor, costs and margin. Contact fields and worker names are excluded. Keep private details out of free text.
 
-Compare prices individually or in bulk. Each material triggers three separate [Google Search grounded Gemini requests](https://ai.google.dev/gemini-api/docs/google-search) using material details and the optional store area. Requests may incur charges. Results depend on public listings, location and availability. Verify citations, unit sizes and taxes with the retailer. Enter a manual price per pack when needed.
+Compare prices individually or in bulk. Each material can trigger up to three separate [Google Search grounded Gemini requests](https://ai.google.dev/gemini-api/docs/google-search) using material details and the optional store area. Requests may incur charges. Results depend on public listings, location and availability. Verify citations, unit sizes and taxes with the retailer. Enter a manual price per pack when needed.
 
 Labor includes buffer days. Material quantities include waste and round up to full packs. Include owner labor, delivery, disposal, permits and overhead. Pre-tax price equals total cost divided by one minus the gross margin fraction. The editable default is 25%. Actual profit depends on actual costs.
 
@@ -34,3 +34,5 @@ Set a fresh random SESSION_SECRET and the Gemini variables in Railway. Seed the 
 On a finalized quote, select Create invoice. Enter the issuer, tax amount, payments already received and terms. Issue invoice saves a numbered snapshot in the quote. Print / PDF opens browser printing. Reopening and finalizing another revision allows a new invoice and retains earlier copies. Payments are entered manually.
 
 Use Node 24 and Chrome. Run npm test for isolated server tests and npm run test:e2e for desktop and mobile Chrome workflows. Both use in-memory Postgres (PGlite) and simulated AI responses. The optional node scripts/check-gemini.js uses the configured live key with synthetic data and may incur usage. Autofill sends customer fields, conversation, worker names and rates to Gemini. New materials are saved before the browser runs store searches. If interrupted, use Compare all prices to resume.
+
+When Google Search returns a quota limit, automatic comparisons pause for one minute. Use the store links to look up the exact pack and enter its price manually. Check the project's Google AI Studio usage if the limit persists. Dark mode is saved per browser. Open a quote to delete it with confirmation. Quotes with invoices cannot be deleted.

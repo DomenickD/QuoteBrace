@@ -130,8 +130,11 @@ function matchesDomain(candidate,domain) {
   } catch { return false; }
 }
 
+let searchPausedUntil = 0;
 async function searchMaterialPrice(context, models=ai.models) {
-  const results = await Promise.all(stores.map(async ([store,domain])=>{
+  async function search([store,domain]) {
+    const limited = {store,matches:[],status:'Search quota reached'};
+    if (models===ai.models && Date.now()<searchPausedUntil) return limited;
     try {
       const response = await models.generateContent({
         model:GEMINI_MODEL,contents:buildPriceSearchPrompt(context,domain),
@@ -144,9 +147,19 @@ async function searchMaterialPrice(context, models=ai.models) {
     } catch (err) {
       // eslint-disable-next-line no-console
       console.error(`[gemini] price search failed for ${store}:`, err.name, err.status);
+      if (err.status===429) {
+        if (models===ai.models) searchPausedUntil=Date.now()+60000;
+        return limited;
+      }
       return {store,matches:[],status:'Search failed'};
     }
-  }));
+  }
+  // Probe once before starting two more paid searches.
+  const first=await search(stores[0]);
+  const rest=stores.slice(1);
+  const results=[first,...(first.status==='Search quota reached'
+    ? rest.map(([store])=>({...first,store}))
+    : await Promise.all(rest.map(search)))];
   return {isFixture:false,candidates:results.flatMap(r=>r.matches),
     report:results.map(({store,status})=>({store,status}))};
 }

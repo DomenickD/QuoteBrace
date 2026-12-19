@@ -55,3 +55,14 @@ test('autofill retries a deadline once and preserves quota errors',async()=>{
     throw Object.assign(new Error(),{status:429});
   }}),{status:429});
 });
+
+test('quota exhaustion stops the remaining lookups without inventing prices',async()=>{
+  let requests=0;
+  const result=await searchMaterialPrice({material:{name:'Concrete'}},{
+    async generateContent(){requests++; throw Object.assign(new Error(),{status:429});}
+  });
+  assert.equal(requests,1);
+  assert.equal(result.report.length,3);
+  assert.ok(result.report.every(r=>r.status==='Search quota reached'));
+  assert.deepEqual(result.candidates,[]);
+});

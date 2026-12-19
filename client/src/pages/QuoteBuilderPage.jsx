@@ -17,6 +17,21 @@ function Field({label,value,onChange,type='text',...props}) {
     {...props}/></label>;
 }
 
+function StoreLinks({m}) {
+  const query=encodeURIComponent([m.name,m.specNotes].filter(Boolean).join(' '));
+  const limited=m.searchReport.some(r=>r.status==='Search quota reached');
+  return <div className="store-links">
+    {limited ? <p role="status">Google’s price search quota is used up. Check stores below and enter the price per pack above, or retry later.
+      {!!m.searchCandidates?.length && ' Saved prices may be out of date.'}</p>
+      : <p>{new Date(m.searchedAt).toLocaleString()} · {m.searchReport.map(r=>r.store+' — '+r.status).join(' · ')}</p>}
+    <div className="actions">
+      <a target="_blank" rel="noreferrer" href={'https://www.lowes.com/search?searchTerm='+query}>Lowe’s ↗</a>
+      <a target="_blank" rel="noreferrer" href={'https://www.homedepot.com/s/'+query}>Home Depot ↗</a>
+      <a target="_blank" rel="noreferrer" href={'https://www.google.com/search?q=site%3Amobilehomedepot.net%20'+query}>Mobile Home Depot ↗</a>
+    </div>
+  </div>;
+}
+
 function Material({m,update,remove,search,live,locked}) {
   function field(key,label,type) {
     return <Field {...{label,type}} value={m[key]} onChange={value=>update({[key]:value,unitPrice:null,
@@ -36,7 +51,7 @@ function Material({m,update,remove,search,live,locked}) {
         <Field label="Source note" value={m.sourceTitle} onChange={sourceTitle=>update({sourceTitle})}/>}
     </div>
     {!locked && live && <button className="secondary" onClick={search}>Compare 3 stores</button>}
-    {m.searchReport?.length>0 && <p>{new Date(m.searchedAt).toLocaleString()} · {m.searchReport.map(r=>r.store+' — '+r.status).join(' · ')}</p>}
+    {m.searchReport?.length>0 && <StoreLinks m={m}/>}
     {!locked && m.searchCandidates?.map((c,i)=><div key={i} className="candidate">
       <a href={c.sourceUrl} rel="noreferrer" target="_blank">{c.store} ↗</a> {c.productName}
       <button onClick={()=>update({unitPrice:c.unitPrice,sourceUrl:c.sourceUrl,sourceTitle:c.sourceTitle,
@@ -60,6 +75,7 @@ export default function QuoteBuilderPage() {
   const [intakeMsg,setIntakeMsg]=useState('');
   const [intakeOpen,setIntakeOpen]=useState(false);
   const [billing,setBilling]=useState(null);
+  const [collapsed,setCollapsed]=useState(false);
   const addWorkerRef=useRef(null);
   const {workers,live}=settings;
 
@@ -135,6 +151,7 @@ export default function QuoteBuilderPage() {
     });
   }
   function ask(plan) {
+    setCollapsed(false);
     run(async()=>{
       await save();
       const result=await api.chat(q.id,plan?planPrompt:message,plan);
@@ -207,6 +224,10 @@ export default function QuoteBuilderPage() {
       <div><button className="link" onClick={()=>run(async()=>{await save();await library();})}>‹ All quotes</button>
         <h1>{q.customer.name || 'New quote'}</h1><small>{dirty?'Unsaved changes':locked?'Finalized':'Draft saved'}</small></div>
       <div className="actions">
+        {!invoices.length && <button className="link danger" onClick={()=>{
+          if (!window.confirm('Permanently delete '+(q.customer.name || 'this quote')+' · '+(q.jobType || 'Untitled job')+'? This includes unsaved changes and cannot be undone.')) return;
+          run(async()=>{await api.deleteQuote(q.id,q.version); setDirty(false); await library();},'Deleting quote…');
+        }}>Delete quote</button>}
         {dirty && <button className="link" onClick={()=>open(()=>api.getQuote(q.id))}>Discard edits</button>}
         {locked ? <>
           <button className="secondary" onClick={()=>run(async()=>{saved(await api.reopen(q.id));setBilling(null);})}>Edit quote</button>
@@ -301,7 +322,11 @@ export default function QuoteBuilderPage() {
           {(!q.jobType.trim() || !q.customer.name.trim()) && <p>Add a customer name and scope to finalize.</p>}
         </>}
       </section>
-      <section id="chat"><small>Gemini</small><h2>Quote assistant</h2>
+      <section id="chat"><small>Gemini</small>
+        <div className="row chat-heading"><h2>Quote assistant</h2>
+          <button className="link" aria-expanded={!collapsed} aria-controls="chat-body" onClick={()=>setCollapsed(!collapsed)}>{collapsed?'Expand':'Minimize'}</button>
+        </div>
+        <div id="chat-body" hidden={collapsed}>
         {q.chatHistory.map((t,i)=><div className={'bubble '+t.role} key={i}>{t.text}</div>)}
         {proposal && !locked && <article>
           {proposal.bufferDays!=null && <p>Set buffer to {proposal.bufferDays} days · {proposal.bufferNote}</p>}
@@ -316,6 +341,7 @@ export default function QuoteBuilderPage() {
           <textarea aria-label="Message Gemini" value={message} onChange={e=>setMessage(e.target.value)} placeholder="What costs might I be missing?"/>
           <button disabled={!message.trim()} onClick={()=>ask(false)}>Send message</button>
         </> : <p>{locked?'Reopen to refine this quote.':'Connect Gemini to discuss this estimate.'}</p>}
+        </div>
       </section>
     </aside>
     </div>

@@ -6,6 +6,12 @@ import QuoteBuilderPage from './pages/QuoteBuilderPage.jsx';
 function AppShell() {
   const { user, checking, logout } = useAuth();
 
+  const [dark,setDark]=React.useState(()=>localStorage.getItem('qb.theme')==='dark');
+  React.useEffect(()=>{
+    document.documentElement.dataset.theme=dark?'dark':'light';
+    localStorage.setItem('qb.theme',dark?'dark':'light');
+  },[dark]);
+
   if (checking) return <p className="loading-text">Loading...</p>;
   if (!user) return <LoginForm />;
 
@@ -14,6 +20,7 @@ function AppShell() {
       <nav className="top-nav">
         <span className="brand">QuoteBrace</span>
         <span className="signed-in-as">{user.displayName}</span>
+        <button type="button" aria-pressed={dark} onClick={()=>setDark(!dark)}>Dark mode</button>
         <button type="button" onClick={logout}>Sign out</button>
       </nav>
       <main>

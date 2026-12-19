@@ -76,3 +76,30 @@ body{overflow-wrap:anywhere}
 @media(max-width:800px){.layout{display:block}.signed-in-as{display:none}.entry{display:grid}.grid{gap:0 10px}main{margin-top:18px}}
 @media(max-width:430px){.grid{grid-template-columns:1fr}.login-card{padding:24px}}
 @media print{.top-nav,.preview .row{display:none}section{border:none;box-shadow:none}body{background:white}}
+.intake textarea,#chat textarea{margin:12px 0 16px;padding:14px;min-height:112px}
+.chat-heading,.top-nav{flex-wrap:wrap}
+.chat-heading{margin-bottom:12px}
+.chat-heading h2{margin:0}
+.store-links .actions{font-size:14px;margin:8px 0}
+.danger{color:#a32b24}
+.top-nav button[aria-pressed=true]{background:#a5e7cb;color:#112f30}
+@media(max-width:480px){
+  .top-nav{padding:12px 4%;gap:6px}
+  .top-nav button{padding:10px 8px;font-size:13px}
+  .brand{font-size:19px}
+}
+@media screen{
+  :root[data-theme=dark]{color-scheme:dark;background:#0c191a;color:#edf6f4;--green:#85dfbc;--border:#3c5555}
+  [data-theme=dark] :is(section:not(.summary),.login-card,dialog,.entry,.bubble-select:not(.selected)){
+    background:#172a2b;color:#edf6f4}
+  [data-theme=dark] :is(input,textarea,summary){background:#0e2021;color:#edf6f4;border-color:#496866}
+  [data-theme=dark] :is(p,.entry strong){color:#c5d9d5}
+  [data-theme=dark] :is(.bubble,.entry:hover,.secondary){background:#254141}
+  [data-theme=dark] .user{background:#1c5146}
+  [data-theme=dark] button:not(.link,.secondary,.bubble-select,.top-nav button,.summary button),
+  [data-theme=dark] .bubble-select.selected{color:#092c24}
+  [data-theme=dark] .login-screen{background:linear-gradient(160deg,#123536 0 46%,#0c191a 46%)}
+  [data-theme=dark] .notice{background:#473819;color:#ffe1a6}
+  [data-theme=dark] :is(.error,.error-text){background:#502725;color:#ffd8d4}
+  [data-theme=dark] .danger{color:#ffaca5}
+}

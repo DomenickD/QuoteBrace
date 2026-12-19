@@ -97,3 +97,39 @@ test('first intake from a pre-deployment tab works, stale edits stay blocked',as
   await page.getByRole('button',{name:'Send',exact:true}).click();
   expect((await next).status()).toBe(200);
 });
+
+test('theme, chat spacing, quota fallback and confirmed deletion',async({page},info)=>{
+  const click=name=>page.getByRole('button',{name,exact:true}).click();
+  await click('Dark mode');
+  const name='Temporary '+info.project.name;
+  await page.getByLabel('Customer name').fill(name);
+  const message=page.getByLabel('Message Gemini');
+  await message.fill('Keep this message');
+  for (const id of ['.intake','#chat-body']) {
+    const gap=await page.locator(id+' textarea').evaluate(el=>el.nextElementSibling.getBoundingClientRect().top-el.getBoundingClientRect().bottom);
+    expect(gap).toBeGreaterThanOrEqual(14);
+  }
+  await click('Minimize');
+  await expect(message).toBeHidden();
+  await click('Expand');
+  await expect(message).toHaveValue('Keep this message');
+  await click('+ Add material');
+  await page.getByLabel('Material',{exact:true}).fill('Concrete');
+  await click('Compare 3 stores');
+  await expect(page.locator('.store-links')).toContainText('quota');
+  await expect(page.locator('.store-links a')).toHaveCount(3);
+  await page.getByLabel('Confirmed $ / pack').fill('12.25');
+  await click('Save draft');
+  await expect(page.getByText('Draft saved')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
+  await page.locator('.entry').filter({hasText:name}).click();
+  await expect(page.getByLabel('Confirmed $ / pack')).toHaveValue('12.25');
+  page.once('dialog',d=>d.dismiss());
+  await click('Delete quote');
+  await expect(page.getByLabel('Customer name')).toHaveValue(name);
+  page.once('dialog',d=>d.accept());
+  await click('Delete quote');
+  await expect(page.getByLabel('Search quotes')).toBeVisible();
+  await expect(page.locator('.entry').filter({hasText:name})).toHaveCount(0);
+});
