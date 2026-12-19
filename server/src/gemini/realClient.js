@@ -38,7 +38,10 @@ async function runIntakeTurn({quote:q,userMessage,plan}, models=ai.models) {
       validateMaterial(blankMaterial({name,unit,quantityNeeded,packSize,wastePercent,specNotes:specNotes || ''})));
     check(result.reply);
     return {reply:text(result.reply,8000),suggestion};
-  } catch {
+  } catch (err) {
+    if (err?.status) throw err; // a check() failure above - keep its message/status
+    // eslint-disable-next-line no-console
+    console.error('[gemini] runIntakeTurn failed:', err);
     check(false,'Gemini could not return a valid estimate. Check the key, model and quota, or retry.',502);
   }
 }
@@ -65,7 +68,11 @@ async function searchMaterialPrice(context, models=ai.models) {
         .filter(c=>c.unitPrice>0 && matchesDomain(c,domain))
         .slice(0,3).map(c=>({...c,store}));
       return {store,matches,status:matches.length?'Found':'No cited price'};
-    } catch { return {store,matches:[],status:'Search failed'}; }
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error(`[gemini] price search failed for ${store}:`, err);
+      return {store,matches:[],status:'Search failed'};
+    }
   }));
   return {isFixture:false,candidates:results.flatMap(r=>r.matches),
     report:results.map(({store,status})=>({store,status}))};
