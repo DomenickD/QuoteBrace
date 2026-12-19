@@ -39,7 +39,7 @@ async function runIntakeTurn({quote:q,userMessage,plan}, models=ai.models) {
     check(result.reply);
     return {reply:text(result.reply,8000),suggestion};
   } catch (err) {
-    if (err?.status) throw err; // a check() failure above - keep its message/status
+    if (err?.publicMessage) throw err; // a check() failure above - keep its message/status
     // eslint-disable-next-line no-console
     console.error('[gemini] runIntakeTurn failed:', err);
     check(false,'Gemini could not return a valid estimate. Check the key, model and quota, or retry.',502);
@@ -88,7 +88,7 @@ async function runFullIntakeTurn({quote:q,userMessage,knownWorkers}, models=ai.m
       validateMaterial(blankMaterial({name,unit,quantityNeeded,packSize,wastePercent,specNotes:specNotes || ''})));
     return {reply:text(result.reply,8000),extracted};
   } catch (err) {
-    if (err?.status) throw err; // a check() failure above - keep its message/status
+    if (err?.publicMessage) throw err; // a check() failure above - keep its message/status
     // eslint-disable-next-line no-console
     console.error('[gemini] runFullIntakeTurn failed:', err);
     check(false,'Gemini could not process that. Check the key, model and quota, or retry.',502);
