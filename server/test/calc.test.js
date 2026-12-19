@@ -86,6 +86,7 @@ describe('estimatedProfit', () => {
 describe('validateReadyToFinalize (missing/unconfirmed prices block finalize)', () => {
   function baseQuote(overrides = {}) {
     return {
+      baseDays: 1,
       materials: [
         { name: 'Vanity cabinet', priceStatus: 'confirmed', unitPrice: 349 },
       ],
@@ -121,7 +122,7 @@ describe('validateReadyToFinalize (missing/unconfirmed prices block finalize)', 
   });
 
   test('blocks finalize with no materials, no crew, missing costs/margin', () => {
-    const { ready, errors } = calc.validateReadyToFinalize({ materials: [], crew: [], otherCosts: null, targetMarginPercent: null });
+    const { ready, errors } = calc.validateReadyToFinalize({ baseDays: 1, materials: [], crew: [], otherCosts: null, targetMarginPercent: null });
     assert.equal(ready, false);
     assert.equal(errors.length, 4);
   });
@@ -143,6 +144,7 @@ describe('computeTotals', () => {
 
   test('matches the sample job: materials 349 + crew 900 + other 50 = 1299 cost, 25% margin -> 1732.00', () => {
     const quote = {
+      baseDays: 1,
       materials: [{ name: 'Vanity cabinet', priceStatus: 'confirmed', unitPrice: 349, quantityNeeded: 1, packSize: 1, wastePercent: 0 }],
       crew: [{ name: 'Lead', dayRate: 400, days: 1 }, { name: 'Helper', dayRate: 200, days: 1 }],
       otherCosts: 50,

@@ -50,6 +50,10 @@ function estimatedProfit(preTaxQuoteValue, estimatedCostValue) {
 function validateReadyToFinalize(quote) {
   const errors = [];
 
+  if (!(quote.baseDays > 0)) {
+    errors.push('Enter how many days the job will take.');
+  }
+
   if (!quote.materials || quote.materials.length === 0) {
     errors.push('At least one material line is required.');
   } else {

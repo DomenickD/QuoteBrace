@@ -88,7 +88,7 @@ function updateDraft(q,data,workers) {
   q.jobType = text(data.jobType,4000);
   q.dimensions = text(data.dimensions);
   q.preferredStore = text(data.preferredStore || '',100);
-  q.baseDays = number(data.baseDays,0.01,3650,'Enter how many days the job will take.');
+  q.baseDays = data.baseDays==null ? null : number(data.baseDays,0.01,3650,'Enter how many days the job will take.');
   q.bufferDays = number(data.bufferDays,0,3650);
   q.bufferNote = text(data.bufferNote || '',2000);
   assumptions(q,data);
