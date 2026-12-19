@@ -1,7 +1,7 @@
 const {test,expect}=require('@playwright/test');
 test.beforeEach(async({page})=>{
   await page.goto('/');
-  await page.getByLabel('Username').fill('tester');
+  await page.getByLabel('Username').fill('tester'+test.info().project.name);
   await page.getByLabel('Password').fill('sample-password');
   await page.getByRole('button',{name:'Sign in'}).click();
   await page.getByText('+ New quote').click();
@@ -86,7 +86,7 @@ test('first intake from a pre-deployment tab works, stale edits stay blocked',as
   expect(first.status()).toBe(200);
   await expect(page.getByLabel('Scope of work')).toHaveValue('Concrete slab');
   await expect(page.locator('.intake .model')).toContainText('What thickness?');
-  await expect(page.getByRole('button',{name:'Confirm $75.00'})).toBeEnabled();
+  await expect(page.getByRole('button',{name:/^(Confirm|Use saved) \$75.00/})).toBeEnabled();
   for(const data of [{message},{message,version:1}]){
     const res=await page.request.post(first.url(),{data});
     expect(res.status()).toBe(409);

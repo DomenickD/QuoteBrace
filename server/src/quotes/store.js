@@ -1,14 +1,20 @@
 const { pool } = require('../db');
 const { randomUUID } = require('node:crypto');
 
-async function save(q) {
+async function save(q,prices=[]) {
   q.updatedAt = new Date().toISOString();
   const previous = q.version || 0;
   q.version = previous + 1;
   const result = previous
     ? await pool.query(
-        `UPDATE quotes SET updated=$1, body=$2 WHERE id=$3 AND owner=$4 AND (body->>'version')::int=$5`,
-        [q.updatedAt, JSON.stringify(q), q.id, q.ownerUserId, previous])
+        `WITH saved AS (
+          UPDATE quotes SET updated=$1, body=$2 WHERE id=$3 AND owner=$4 AND (body->>'version')::int=$5 RETURNING owner
+        ), history AS (
+          INSERT INTO material_prices(id,owner,recorded,body)
+          SELECT item->>'id',saved.owner,(item->>'date')::timestamptz,item
+          FROM saved CROSS JOIN jsonb_array_elements($6::jsonb) item
+        ) SELECT owner FROM saved`,
+        [q.updatedAt, JSON.stringify(q), q.id, q.ownerUserId, previous,JSON.stringify(prices)])
     : await pool.query('INSERT INTO quotes VALUES($1,$2,$3,$4)',
         [q.id, q.ownerUserId, q.updatedAt, JSON.stringify(q)]);
   if (!result.rowCount) throw Object.assign(new Error(), {status:409, publicMessage:'Quote changed elsewhere. Reopen it before editing.'});

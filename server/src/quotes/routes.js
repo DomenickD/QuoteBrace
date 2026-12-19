@@ -1,6 +1,7 @@
 const express = require('express');
-const { createQuote, updateDraft, check, text, number, assumptions } = require('./model');
+const { updateDraft, check, text, number, assumptions } = require('./model');
 const store = require('./store');
+const workshop = require('./workshop');
 const calc = require('./calc.mjs');
 const gemini = require('../gemini/client');
 const { toSearchContext } = require('../gemini/allowlist');
@@ -25,22 +26,59 @@ async function loadOwnedQuote(req, res) {
 }
 
 router.post('/', asyncHandler(async (req,res) => {
-  res.status(201).json(await store.save(createQuote(req.user.id)));
+  res.status(201).json(await store.save(await workshop.start(req.user.id,text(req.body?.template||'',100))));
 }));
 router.get('/', asyncHandler(async (req,res) => res.json(await store.listByOwner(req.user.id))));
-router.get('/settings', asyncHandler(async (req,res) => res.json({workers:await store.workers(req.user.id), live:!gemini.isUsingFixtures()})));
+router.get('/settings', asyncHandler(async (req,res) => res.json({workers:await store.workers(req.user.id), ...await workshop.tools(req.user.id), live:!gemini.isUsingFixtures()})));
 router.post('/workers', asyncHandler(async (req,res) => {
   const name = text(req.body.name,100);
   check(name,'Enter a worker name.');
   res.json(await store.saveWorker(req.user.id,name,number(req.body.dayRate,0.01)));
 }));
 
+router.post('/preferences',asyncHandler(async(req,res)=>{
+  const prefs=workshop.preferences(req.body);
+  await workshop.put(req.user.id,'prefs','defaults',prefs);
+  res.json(prefs);
+}));
+router.post('/:id/template',asyncHandler(async(req,res)=>{
+  const q=await loadOwnedQuote(req,res);
+  if(!q) return;
+  const name=text(req.body.name,100);
+  check(name&&q.jobType,'Enter a template name and scope.');
+  await workshop.put(req.user.id,'template',name,workshop.template(q));
+  res.json({name});
+}));
+router.post('/:id/copy',asyncHandler(async(req,res)=>{
+  const q=await loadOwnedQuote(req,res);
+  if(q) res.status(201).json(await store.save(await workshop.start(req.user.id,'',q)));
+}));
+router.post('/:id/job',asyncHandler(async(req,res)=>{
+  const q=await loadOwnedQuote(req,res);
+  if(!q) return;
+  check(q.status==='finalized'&&req.body.version===q.version,'Open the latest finalized quote.',409);
+  const prices=workshop.ledger(q,req.body);
+  res.json(await store.save(q,prices));
+}));
+router.post('/:id/photo',asyncHandler(async(req,res)=>{
+  const q=await loadOwnedQuote(req,res);
+  if(!q) return;
+  const {image,kind}=req.body;
+  check((kind==='site'&&q.status==='draft')||(kind==='receipt'&&q.status==='finalized'));
+  check(!gemini.isUsingFixtures(),'Connect Gemini before scanning.',503);
+  check(typeof image==='string'&&image.startsWith('/9j/')&&image.length<460000&&/^[a-zA-Z0-9+/=]+$/.test(image),'Choose a smaller JPEG.');
+  res.json(await gemini.photo(kind,image));
+}));
+
 router.put('/:id', asyncHandler(async (req,res) => {
   const q = await loadOwnedQuote(req,res);
   if (!q) return;
   check(q.status==='draft','Reopen the quote first.',409);
-  updateDraft(q,req.body,await store.workers(req.user.id));
-  res.json(await store.save(q));
+  const old=new Map(q.materials.map(m=>[m.id,m.checkedAt]));
+  updateDraft(q,req.body,await store.workers(req.user.id),await workshop.catalog(req.user.id));
+  const prices=q.materials.filter(m=>m.unitPrice&&!m.priceId&&m.checkedAt!==old.get(m.id))
+    .map(m=>workshop.price(m,q.preferredStore,m.checkedAt,'Confirmed'));
+  res.json(await store.save(q,prices));
 }));
 
 router.post('/:id/reopen', asyncHandler(async (req,res) => {
@@ -93,10 +131,12 @@ router.post('/:id/intake-chat', asyncHandler(async (req,res) => {
     check(req.body.version===q.version,'Quote changed. Reopen it before continuing.',409);
   }
   const knownWorkers = await store.workers(req.user.id);
-  const result = await gemini.runFullIntakeTurn({quote:q,userMessage:message,knownWorkers});
+  const result = await gemini.runFullIntakeTurn({quote:q,userMessage:message,knownWorkers,preferences:(await workshop.tools(req.user.id)).prefs});
   q.chatHistory.push({role:'user',text:message},{role:'model',text:result.reply});
 
   const ex = result.extracted;
+  if (ex.measurements) {q.measurements=ex.measurements;delete q.calculation;}
+  else if ((ex.jobType && ex.jobType!==q.jobType)||(ex.dimensions && ex.dimensions!==q.dimensions)) delete q.measurements;
   if (ex.customer) Object.assign(q.customer,ex.customer);
   if (ex.jobType) q.jobType = ex.jobType;
   if (ex.dimensions) q.dimensions = ex.dimensions;

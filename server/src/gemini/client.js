@@ -31,4 +31,4 @@ function getDefaultMaterialTemplate() {
   return fixtureClient.getDefaultMaterialTemplate();
 }
 
-module.exports = { runIntakeTurn, runFullIntakeTurn, searchMaterialPrice, isUsingFixtures, getDefaultMaterialTemplate };
+module.exports = { photo:(kind,image)=>getActiveClient().photo(kind,image), runIntakeTurn, runFullIntakeTurn, searchMaterialPrice, isUsingFixtures, getDefaultMaterialTemplate };

@@ -1,0 +1,153 @@
+import React,{useState} from 'react';
+import {jobs,calculate,stores,tiers,baskets,choices,fresh,key} from '../../../server/src/quotes/estimate.mjs';
+import {materialLineTotal,round2} from '../../../server/src/quotes/calc.mjs';
+import {api} from '../api';
+
+export const money=n=>n==null?'—':n.toLocaleString('en-US',{style:'currency',currency:'USD'});
+export function Pick({label,value,options,onChange,empty}){
+  return <label>{label}<select value={value||''} onChange={e=>onChange(e.target.value)}>
+    {empty&&<option value="">{empty}</option>}
+    {options.map(option=><option key={option}>{option}</option>)}
+  </select></label>;
+}
+export function Num({label,value,onChange}){
+  return <label>{label}<input type="number" min="0" step="any" value={value??''}
+    onChange={e=>onChange(e.target.value===''?null:Number(e.target.value))}/></label>;
+}
+export function LibraryTools({settings,open,run,refresh}){
+  const [prefs,set]=useState(settings.prefs||{});
+  const [query,search]=useState('');
+  const [saved,done]=useState(false);
+  function edit(patch){set({...prefs,...patch}); done(false);}
+  return <>
+    {settings.templates?.length>0&&<section><small>Start from a template</small>
+      <div className="actions">{settings.templates.map(template=><button key={template} className="secondary"
+        onClick={()=>open(()=>api.post('',{template}))}>{template}</button>)}</div></section>}
+    <details className="tool"><summary>Buying preferences & price history</summary>
+      <div className="grid">
+        <Pick label="Product preference" options={tiers} value={prefs.tier||'Standard'} onChange={tier=>edit({tier})}/>
+        <Pick label="Preferred store" options={stores} empty="Any store" value={prefs.store} onChange={store=>edit({store})}/>
+        <label>Default store area / ZIP<input value={prefs.area||''} onChange={e=>edit({area:e.target.value})}/></label>
+        <label>Favorite brands, comma separated<input value={prefs.brands||''} onChange={e=>edit({brands:e.target.value})}/></label>
+      </div>
+      <button onClick={()=>run(async()=>{await api.post('/preferences',prefs);await refresh();done(true);})}>Save preferences</button>
+      {saved&&<p role="status">Saved for new jobs.</p>}
+      <label>Search price history<input value={query} onChange={e=>search(e.target.value)}/></label>
+      <p>Confirmed prices and reviewed receipts appear here. Prices 30 days or older are historical.</p>
+      {settings.catalog?.filter(p=>(p.name+' '+p.brand).toLowerCase().includes(query.toLowerCase())).map(p=>
+        <p key={p.id}><b>{p.name} · {money(p.unitPrice)}</b> / {p.packSize} {p.unit} · {describe(p)}</p>)}
+    </details>
+  </>;
+}
+
+const describe=p=>[p.brand,p.tier,p.store||'Manual',p.area,p.origin,p.date.slice(0,10),!fresh(p)&&'Historical'].filter(Boolean).join(' · ');
+export const usePrice=p=>({priceId:p.id,unitPrice:p.unitPrice,sourceTitle:p.sourceTitle,sourceUrl:p.sourceUrl,
+  store:p.store,tier:p.tier,brand:p.brand,priceStatus:'confirmed'});
+export function PricePicker({m,settings,area,update}){
+  const options=choices(m,settings.catalog,settings.prefs,area);
+  const manual=patch=>update({...patch,priceId:null,sourceUrl:null,sourceTitle:null,unitPrice:null,priceStatus:'unpriced'});
+  return <>
+    <details><summary>Store, brand & quality {m.store?'· '+m.store:''}</summary>
+      <Pick label="Supplier" options={stores} empty="Unassigned" value={m.store} onChange={store=>manual({store})}/>
+      <label>Brand<input value={m.brand||''} onChange={e=>manual({brand:e.target.value})}/></label>
+      <Pick label="Product quality" value={m.tier||'Standard'} options={tiers.slice(0,3)} onChange={tier=>manual({tier})}/>
+      <p>Set before entering the price. Changes clear the old price.</p>
+    </details>
+    {!m.unitPrice&&options.slice(0,5).map(p=><div key={p.id} className="candidate">
+      <p>{describe(p)} {p.area!==(area||'')&&' · Check location'}</p>
+      <button className="secondary" onClick={()=>update(usePrice(p))}>Use saved {money(p.unitPrice)}</button>
+    </div>)}
+  </>;
+}
+export function Basket({q,settings,change}){
+  const pending=q.materials.filter(m=>!m.unitPrice);
+  const plans=baskets(pending,settings.catalog,settings.prefs,q.preferredStore);
+  const [filter,set]=useState('');
+  const products=settings.catalog.filter((p,i,all)=>all.findIndex(x=>key(x)===key(p))===i&&p.name.toLowerCase().includes(filter.toLowerCase()));
+  return <>
+    {settings.catalog.length>0&&<details><summary>Add from price catalog</summary>
+      <label>Find a product<input value={filter} onChange={e=>set(e.target.value)}/></label>
+      {products.slice(0,20).map(p=><button key={p.id} className="link catalog-item" onClick={()=>
+        change({materials:[...q.materials,{id:crypto.randomUUID(),name:p.name,specNotes:p.specNotes,unit:p.unit,
+          quantityNeeded:p.packSize,packSize:p.packSize,wastePercent:0,priceStatus:'unpriced'}]})}>
+        + {p.name} · {p.specNotes} · {p.packSize} {p.unit}</button>)}
+    </details>}
+    {!!plans.length&&<details open className="tool"><summary>Review saved prices · {pending.length} unpriced items</summary>
+      <p>Recent matches for this area. Choose a complete basket for the remaining items. Already confirmed prices stay unchanged.</p>
+      {plans.map(plan=><details key={plan.store}><summary>{plan.store} · {money(plan.total)}</summary>
+        {plan.picks.map((p,i)=><p key={i}>{p.name} · {money(p.unitPrice)} per pack · {describe(p)}</p>)}
+        <button onClick={()=>change({materials:q.materials.map(m=>m.unitPrice?m:{...m,...usePrice(plan.picks[pending.indexOf(m)])})})}>Confirm basket</button>
+      </details>)}
+    </details>}
+  </>;
+}
+
+export function Calculator({q,change,live,applyAndPrice}){
+  const previous=q.calculation;
+  const measured=q.measurements;
+  const [job,select]=useState(previous?.job||measured?.job||'Concrete');
+  const [values,edit]=useState(()=>previous?.values||({...jobs[job],...(job==='Concrete'&&measured?{'Thickness (in)':measured.thicknessIn}:{})}));
+  const [length,L]=useState(previous?.length??measured?.lengthFt??null),[width,W]=useState(previous?.width??measured?.widthFt??null),[waste,extra]=useState(previous?.waste??10);
+  const [bag,B]=useState(null),[yard,Y]=useState(null),[delivery,D]=useState(0);
+  const [ready,R]=useState(false);
+  const [note,setNote]=useState('');
+  const fence=job==='Fencing';
+  const result=calculate(job,length,fence?1:width,waste,values);
+  const slab=job==='Concrete'&&result.length>0;
+  const volume=slab?Math.ceil(result[0].quantityNeeded*(1+waste/100)/27*100)/100:0;
+  const bagCount=slab?materialLineTotal({...result[0],unitPrice:1}).packsToBuy:0;
+  const offer=slab&&ready&&yard>0&&delivery!=null&&delivery>=0;
+  if(offer) result[0]={name:'Ready-mix concrete',unit:'cu yd',quantityNeeded:volume,packSize:0.01,wastePercent:0,
+    specNotes:'Includes waste. Confirm delivery minimum and supplier increment.'};
+  const match=q.dimensions?.match(/(\d+(?:\.\d+)?)\s*(?:ft|')?\s*[x×]\s*(\d+(?:\.\d+)?)/i);
+  function choose(name){select(name);edit(jobs[name]);R(false);setNote('');}
+  function add(auto){
+    const lines=result.map(m=>({...m,id:crypto.randomUUID(),priceStatus:'unpriced'}));
+    if(slab&&!offer&&bag>0) Object.assign(lines[0],{unitPrice:bag,priceStatus:'confirmed'});
+    // Ready mix uses a single quoted lot, avoiding per-hundredth currency rounding.
+    if(offer) Object.assign(lines[0],{name:'Ready-mix delivery · '+volume+' cu yd',quantityNeeded:1,packSize:1,unit:'lot',
+      unitPrice:round2(volume*yard+delivery),priceStatus:'confirmed',specNotes:'Delivered price including '+money(delivery)+' delivery'});
+    const existing=q.materials.slice();
+    const unique=[];
+    let count=0;
+    for(const m of lines){
+      const index=existing.findIndex(old=>key(old)===key(m));
+      if(index<0) unique.push(m);
+      else if(existing[index].quantityNeeded!==m.quantityNeeded||existing[index].wastePercent!==m.wastePercent||m.unitPrice>0){
+        existing[index]={...m,id:existing[index].id};
+        count++;
+      }
+    }
+    if(count&&!window.confirm('Replace quantities and reset prices on '+count+' matching lines? Other lines stay unchanged.')) return;
+    const dimensions=fence?length+' ft':length+' x '+width+' ft'+(slab?' · '+values['Thickness (in)']+' in thick':'');
+    const apply=auto?applyAndPrice:change;
+    apply({materials:[...existing,...unique],jobType:q.jobType||job,dimensions,
+      calculation:{job,length,width:fence?1:width,waste,values}});
+    setNote('Added '+unique.length+' and updated '+count+' matching lines. Review other packs and previously added items separately.');
+  }
+  return <details id="calculator" className="tool"><summary>Calculate materials from measurements</summary>
+    <Pick label="Calculator" options={Object.keys(jobs)} value={job} onChange={choose}/>
+    <p>Use actual surface dimensions in feet. Check coverage, supports, fastening, cuts and local requirements against your plans. Defaults are editable allowances.</p>
+    {match&&!fence&&<button className="secondary" onClick={()=>{L(+match[1]);W(+match[2]);}}>Use {match[1]} × {match[2]} feet</button>}
+    <div className="grid">
+      <Num label="Length (ft)" value={length} onChange={L}/>
+      {!fence&&<Num label="Width (ft)" value={width} onChange={W}/>}
+      {Object.entries(values).map(([label,value])=><Num key={label} {...{label,value}} onChange={v=>edit({...values,[label]:v})}/>)}
+      <Num label="Waste allowance (%)" value={waste} onChange={extra}/>
+    </div>
+    {slab&&<>
+      <p>{bagCount} bags or {volume} cu yd including waste. Verify base, reinforcement and order minimums.</p>
+      <div className="grid"><Num label="Bag price ($)" value={bag} onChange={B}/>
+        <Num label="Ready mix per yard ($)" value={yard} onChange={Y}/>
+        <Num label="Delivery fee ($)" value={delivery} onChange={D}/></div>
+      {bag>0&&<p>Bagged {money(bagCount*bag)}</p>}
+      {yard>0&&delivery>=0&&delivery!=null&&<label className="check"><input type="checkbox" checked={ready} onChange={e=>R(e.target.checked)}/>Use delivered mix · {money(volume*yard+delivery)}</label>}
+    </>}
+    {result.map(m=><p key={m.name}><b>{m.name}</b> · {round2(m.quantityNeeded)} {m.unit} · {m.wastePercent}% waste · {offer&&m===result[0]?'1 lot':materialLineTotal({...m,unitPrice:1}).packsToBuy+' packs of '+m.packSize}</p>)}
+    <p>Applying replaces the job dimensions with the measurements above. For multi-part jobs, edit the final scope to include all areas.</p>
+    <button disabled={!result.length||result.length+q.materials.length>100} onClick={()=>add(false)}>Add calculated materials</button>
+    {live&&<button className="secondary" disabled={!result.length||result.length+q.materials.length>100}
+      onClick={()=>add(true)}>Apply & price</button>}
+    {note&&<p role="status">{note}</p>}
+  </details>;
+}

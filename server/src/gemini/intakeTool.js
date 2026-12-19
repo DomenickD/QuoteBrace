@@ -38,6 +38,11 @@ ask a concise follow-up question for anything essential still missing, especiall
 how many days the job will take. List only materials that still need to be added, with reasonable
 waste, in units that can be priced. Avoid duplicating materials or crew already on the quote.
 For concrete slabs, ask for missing units and thickness before estimating concrete quantities.
+For a single rectangular job in a supported calculator category, return measurements with actual
+surface lengthFt and widthFt, or just lengthFt for a straight fence. Only use stated measurements
+with known units. For Concrete require thicknessIn too. Omit measurements if not enough information.
+When returning measurements, leave materials empty and direct the user to Review measurements for
+calculated materials. Never infer structural requirements. Respect requested brands and budget.
 Keep your reply short, conversational, and plain text - say what you filled in and what you still
 need, don't just restate the form.`;
 
@@ -47,6 +52,9 @@ const intakeSchema = {
     reply:string,
     customer:{type:'object',properties:{name:string,address:string,phone:string,email:string}},
     jobType:string, dimensions:string,
+    measurements:{type:'object',required:['job','lengthFt'],properties:{
+      job:{type:'string',enum:['Concrete','Deck','Flooring','Painting','Drywall','Fencing','Roofing','Tile']},
+      lengthFt:number,widthFt:number,thicknessIn:number}},
     baseDays:number, bufferDays:number, bufferNote:string,
     crew:{type:'array',items:{type:'object',required:['name'],properties:{name:string,dayRate:number}}},
     materials:{type:'array',items:{

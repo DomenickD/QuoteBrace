@@ -1,4 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
+import {LibraryTools,Calculator,Basket,PricePicker} from '../components/Estimator.jsx';
+import {JobPanel,Capture} from '../components/FieldTools.jsx';
+import {choices,fresh} from '../../../server/src/quotes/estimate.mjs';
 import { api } from '../api.js';
 import { computeTotals, materialLineTotal } from '../../../server/src/quotes/calc.mjs';
 
@@ -32,9 +35,9 @@ function StoreLinks({m}) {
   </div>;
 }
 
-function Material({m,update,remove,search,live,locked}) {
+function Material({m,settings,area,update,remove,search,live,locked}) {
   function field(key,label,type) {
-    return <Field {...{label,type}} value={m[key]} onChange={value=>update({[key]:value,unitPrice:null,
+    return <Field {...{label,type}} value={m[key]} onChange={value=>update({[key]:value,priceId:null,unitPrice:null,
       sourceUrl:null,sourceTitle:null,priceStatus:'unpriced',searchCandidates:[],searchReport:[]})}/>;
   }
   const line = m.unitPrice>0 && m.packSize>0 ? materialLineTotal(m) : null;
@@ -46,15 +49,16 @@ function Material({m,update,remove,search,live,locked}) {
       {field('quantityNeeded','Quantity','number')}{field('unit','Unit')}
       {field('packSize','Units per pack','number')}{field('wastePercent','Waste %','number')}
       <Field label="Confirmed $ / pack" type="number" value={m.unitPrice} onChange={unitPrice=>update({
-        unitPrice,priceStatus:unitPrice>0?'confirmed':'unpriced',sourceUrl:null,sourceTitle:null})}/>
+        unitPrice,priceId:null,priceStatus:unitPrice>0?'confirmed':'unpriced',sourceUrl:null,sourceTitle:null})}/>
       {m.sourceUrl ? <a href={m.sourceUrl} rel="noreferrer" target="_blank">{m.sourceTitle}</a> :
         <Field label="Source note" value={m.sourceTitle} onChange={sourceTitle=>update({sourceTitle})}/>}
     </div>
+    {!locked&&<PricePicker {...{m,update,settings,area}}/>}
     {!locked && live && <button className="secondary" onClick={search}>Compare 3 stores</button>}
     {m.searchReport?.length>0 && <StoreLinks m={m}/>}
     {!locked && m.searchCandidates?.map((c,i)=><div key={i} className="candidate">
       <a href={c.sourceUrl} rel="noreferrer" target="_blank">{c.store} ↗</a> {c.productName}
-      <button onClick={()=>update({unitPrice:c.unitPrice,sourceUrl:c.sourceUrl,sourceTitle:c.sourceTitle,
+      <button onClick={()=>update({priceId:null,store:c.store,unitPrice:c.unitPrice,sourceUrl:c.sourceUrl,sourceTitle:c.sourceTitle,
         priceStatus:'confirmed'})}>Confirm {money(c.unitPrice)}</button>
     </div>)}
   </article>;
@@ -86,6 +90,7 @@ export default function QuoteBuilderPage() {
     catch(e) { setError(e.status===401?'Session expired. Reload to sign in.':e.message); }
     finally { setBusy(''); }
   }
+  async function refresh(){setSettings(await api.settings());}
   async function library() {
     const [data,config]=await Promise.all([api.listQuotes(),api.settings()]);
     setList(data);
@@ -116,6 +121,7 @@ export default function QuoteBuilderPage() {
   if (!q) return <fieldset disabled={!!busy}>{notice}
     <header><div><small>Workspace</small><h1>Quotes</h1></div>
       <button onClick={()=>open(api.createQuote)}>+ New quote</button></header>
+    {settings.prefs&&<LibraryTools {...{settings,open,run,refresh}}/>}
     <section>
       <input type="search" placeholder="Search customers and jobs" aria-label="Search quotes" value={filter} onChange={e=>setFilter(e.target.value)}/>
       {!list.length && !busy && <div className="empty"><h2>Start your first estimate</h2>
@@ -137,7 +143,12 @@ export default function QuoteBuilderPage() {
   function field(key,label,type) {
     return <Field {...{label,type}} value={q[key]} onChange={value=>change({[key]:value,...(['baseDays','bufferDays'].includes(key)?{bufferNote:''}:{})})}/>;
   }
-  async function save() { return dirty ? saved(await api.save(q)) : q; }
+  async function save() {
+    if(!dirty) return q;
+    const data=saved(await api.save(q));
+    await refresh();
+    return data;
+  }
   function select(w) {
     change({crew:q.crew.some(c=>c.id===w.id)?q.crew.filter(c=>c.id!==w.id):[...q.crew,w]});
   }
@@ -169,13 +180,26 @@ export default function QuoteBuilderPage() {
       saved(result.quote);
       setIntakeMsg('');
       setSettings(await api.settings());
-      for(const id of result.newMaterials || []) {
-        const m=result.quote.materials.find(item=>item.id===id);
-        setBusy('Draft saved · Comparing prices for '+m.name+'…');
-        await api.searchMaterialPrice(q.id,id);
-        saved(await api.getQuote(q.id));
-      }
+      await priceMissing(result.quote,result.newMaterials||[]);
     },'Gemini is filling out the form…');
+  }
+  async function priceMissing(data,ids){
+    for(const id of ids){
+      const m=data.materials.find(item=>item.id===id);
+      if(!m||m.unitPrice||choices(m,settings.catalog,settings.prefs,data.preferredStore)
+          .some(p=>fresh(p)&&p.area===(data.preferredStore||''))) continue;
+      setBusy('Draft saved · Comparing prices for '+m.name+'…');
+      await api.searchMaterialPrice(data.id,id);
+      saved(await api.getQuote(data.id));
+    }
+  }
+  function applyAndPrice(patch){
+    run(async()=>{
+      const data=saved(await api.save({...q,...patch}));
+      setProposal(null);
+      await refresh();
+      await priceMissing(data,data.materials.filter((m,i)=>i>=q.materials.length || patch.materials[i]!==q.materials[i]).map(m=>m.id));
+    },'Saving material list…');
   }
   function compare(index) {
     run(async()=>{
@@ -224,6 +248,13 @@ export default function QuoteBuilderPage() {
       <div><button className="link" onClick={()=>run(async()=>{await save();await library();})}>‹ All quotes</button>
         <h1>{q.customer.name || 'New quote'}</h1><small>{dirty?'Unsaved changes':locked?'Finalized':'Draft saved'}</small></div>
       <div className="actions">
+        <button className="secondary" onClick={()=>open(async()=>{await save();return api.post('/'+q.id+'/copy',{});})}>Duplicate job</button>
+        <button className="link" onClick={()=>{
+          const name=window.prompt('Template name (no customer or prices copied)',q.jobType.slice(0,100))?.trim();
+          if(!name) return;
+          if(settings.templates.some(t=>t.toLowerCase()===name.toLowerCase())&&!window.confirm('Replace this template?')) return;
+          run(async()=>{await save();await api.post('/'+q.id+'/template',{name});await refresh();window.alert('Saved to templates on the Quotes page.');});
+        }}>Save template</button>
         {!invoices.length && <button className="link danger" onClick={()=>{
           if (!window.confirm('Permanently delete '+(q.customer.name || 'this quote')+' · '+(q.jobType || 'Untitled job')+'? This includes unsaved changes and cannot be undone.')) return;
           run(async()=>{await api.deleteQuote(q.id,q.version); setDirty(false); await library();},'Deleting quote…');
@@ -238,6 +269,7 @@ export default function QuoteBuilderPage() {
     </header>
     {!!invoices.length && <div className="actions">{invoices.map(i=>
       <button className="secondary" key={i.number} onClick={()=>setPreview(i)}>View invoice {i.number}</button>)}</div>}
+    {locked&&<JobPanel key={q.id} {...{q,run,saved,totals,live,refresh}}/>}
     {locked && billing && <section><form onSubmit={issueInvoice}>
       <small>Invoice · {q.customer.name}</small>
       <h2>Quoted work · {money(totals.preTaxQuote)}</h2>
@@ -260,6 +292,11 @@ export default function QuoteBuilderPage() {
           materials - I'll fill in the form as we go and ask if anything essential is missing.</p>
         {[...q.chatHistory].reverse().find(t=>t.role==='model') &&
           <div className="bubble model">{[...q.chatHistory].reverse().find(t=>t.role==='model').text}</div>}
+        {q.measurements&&<button className="secondary" onClick={()=>{
+          const calculator=document.getElementById('calculator');
+          calculator.open=true; calculator.scrollIntoView({block:'start'});
+        }}>Review measurements · {q.measurements.job}</button>}
+        <Capture {...{q,run}} append={text=>setIntakeMsg(old=>(old+' '+text).trim())}/>
         <textarea aria-label="Describe the job to Gemini" value={intakeMsg} onChange={e=>setIntakeMsg(e.target.value)}
           placeholder="e.g. Quote for the Smiths at 123 Main St, replacing a deck, about 12x16, probably a week for me and Bob at $200/day"/>
         <button disabled={!intakeMsg.trim()} onClick={sendIntake}>Send</button>
@@ -299,7 +336,8 @@ export default function QuoteBuilderPage() {
       </section>
       <section><small>03 / Supplies</small><h2>Materials</h2>
         <p>Check pack sizes and local prices before confirming. Changes to specifications or quantities clear the price.</p>
-        {q.materials.map((m,i)=><Material key={m.id} {...{m,live,locked}} search={()=>compare(i)}
+        {!locked&&<><Calculator key={q.id+JSON.stringify(q.measurements)} {...{q,change,live,applyAndPrice}}/><Basket {...{q,settings,change}}/></>}
+        {q.materials.map((m,i)=><Material key={m.id} area={q.preferredStore} {...{m,live,locked,settings}} search={()=>compare(i)}
           remove={()=>change({materials:q.materials.filter(x=>x!==m)})}
           update={patch=>change({materials:q.materials.map(x=>x===m?{...x,...patch}:x)})}/>)}
         {!locked && <div className="actions"><button className="secondary" onClick={()=>change({materials:[...q.materials,blank()]})}>+ Add material</button>
@@ -335,7 +373,9 @@ export default function QuoteBuilderPage() {
             const {materials,...patch}=proposal;
             change({...patch,materials:[...q.materials,...materials]});
             setProposal(null);
-          }}>Apply to draft</button> <button className="link" onClick={()=>setProposal(null)}>Dismiss</button>
+          }}>Apply to draft</button>
+          {!!proposal.materials.length&&<button className="secondary" onClick={()=>
+            applyAndPrice({...proposal,materials:[...q.materials,...proposal.materials]})}>Apply & price</button>} <button className="link" onClick={()=>setProposal(null)}>Dismiss</button>
         </article>}
         {!locked && live ? <>
           <textarea aria-label="Message Gemini" value={message} onChange={e=>setMessage(e.target.value)} placeholder="What costs might I be missing?"/>

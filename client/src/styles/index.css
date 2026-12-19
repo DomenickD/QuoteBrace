@@ -103,3 +103,19 @@ body{overflow-wrap:anywhere}
   [data-theme=dark] :is(.error,.error-text){background:#502725;color:#ffd8d4}
   [data-theme=dark] .danger{color:#ffaca5}
 }
+
+select{display:block;width:100%;min-width:0;margin:5px 0;padding:11px;font:inherit;font-size:16px;border-radius:9px;border:1px solid var(--border);background:inherit;color:inherit}
+.tool{padding:14px;border:1px solid var(--border);border-radius:14px}
+.tool>summary,.job-panel summary{font-weight:700;color:var(--green)}
+.tool[open]>summary,.job-panel details[open]>summary{margin-bottom:16px}
+.catalog-item{display:block;text-align:left}
+.job-panel article{padding:10px 0}
+.job-panel .check input{width:21px;height:21px;flex-shrink:0}
+.job-panel table{width:100%;font-size:14px;text-align:right;margin-top:16px}
+.job-panel th:first-child{text-align:left}
+.job-panel th,.job-panel td{padding:9px 2px;border-bottom:1px solid var(--border)}
+.job-panel label,.tool label{margin-top:10px}
+input[hidden]{display:none}
+@media screen{[data-theme=dark] select,[data-theme=dark] option{background:#102222;color:#edf6f4}}
+
+.tool button+button{margin:8px 0 0 6px}

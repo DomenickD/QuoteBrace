@@ -28,6 +28,7 @@ export const api = {
   logout: () => request('/auth/logout', { method: 'POST' }),
   me: () => request('/auth/me'),
 
+  post: (path,data) => request('/quotes'+path,{method:'POST',body:JSON.stringify(data)}),
   // quotes
   createQuote: () => request('/quotes', { method: 'POST' }),
   listQuotes: () => request('/quotes'),
@@ -36,7 +37,7 @@ export const api = {
   settings: () => request('/quotes/settings'),
   worker: data => request('/quotes/workers',{method:'POST',body:JSON.stringify(data)}),
   save: q => request('/quotes/'+q.id,{method:'PUT',body:JSON.stringify({
-    ...q,invoices:undefined,chatHistory:undefined,materials:q.materials.map(({searchCandidates,searchReport,...m})=>m)
+    ...q,receipts:undefined,purchased:undefined,actual:undefined,invoices:undefined,chatHistory:undefined,materials:q.materials.map(({searchCandidates,searchReport,...m})=>m)
   })}),
   chat: (id,message,plan) => request('/quotes/'+id+'/chat',{method:'POST',body:JSON.stringify({message,plan})}),
   invoice: (id,data) => request('/quotes/'+id+'/invoice',{method:'POST',body:JSON.stringify(data)}),

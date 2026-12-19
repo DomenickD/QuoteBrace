@@ -10,6 +10,14 @@ async function migrate() {
       id TEXT PRIMARY KEY, username CITEXT UNIQUE,
       "passwordHash" TEXT NOT NULL, "displayName" TEXT, "createdAt" TEXT
     );
+    CREATE TABLE IF NOT EXISTS estimating (
+      owner TEXT REFERENCES users(id), kind TEXT, name CITEXT, body JSONB NOT NULL,
+      PRIMARY KEY(owner,kind,name)
+    );
+    CREATE TABLE IF NOT EXISTS material_prices (
+      id TEXT PRIMARY KEY, owner TEXT REFERENCES users(id), recorded TIMESTAMPTZ, body JSONB NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS material_prices_recent ON material_prices(owner,recorded DESC);
     CREATE TABLE IF NOT EXISTS workers (
       id TEXT PRIMARY KEY, owner TEXT REFERENCES users(id),
       name CITEXT, "dayRate" DOUBLE PRECISION NOT NULL, UNIQUE(owner,name)

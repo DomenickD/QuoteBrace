@@ -1,0 +1,37 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {jobs,calculate,baskets,choices}=require('../src/quotes/estimate.mjs');
+const {materialLineTotal}=require('../src/quotes/calc.mjs');
+const {template,ledger}=require('../src/quotes/workshop');
+const {blankMaterial,createQuote}=require('../src/quotes/model');
+
+test('ten foot square and ten percent waste round up once at checkout',()=>{
+  for (const [job,expected] of Object.entries({Concrete:62,Painting:1,Flooring:6,Deck:21,Drywall:4,Fencing:2,Roofing:4,Tile:11})){
+    const [m]=calculate(job,10,10,10,jobs[job]);
+    assert.equal(materialLineTotal({...m,unitPrice:1}).packsToBuy,expected,job);
+    assert.deepEqual(calculate(job,0,10,10,jobs[job]),[]);
+  }
+});
+test('ignore old, other region and wrong pack, honor tier and brand and compare complete baskets only',()=>{
+  const item=blankMaterial({name:'Tile',packSize:10,quantityNeeded:21});
+  const base={...item,date:new Date().toISOString(),store:'Home Depot',brand:'First',unitPrice:4,area:'12345',tier:'Standard'};
+  const alt={...base,store:"Lowe's",brand:'Second',tier:'Premium',unitPrice:5};
+  const catalog=[base,alt,{...base,area:'remote',unitPrice:1},{...base,packSize:2,unitPrice:0.01},
+    {...base,store:'Mobile Home Depot',date:'2000-01-01',unitPrice:0.1}];
+  assert.deepEqual(baskets([item],catalog,{tier:'Budget'},base.area).map(b=>b.total),[12,15,12]);
+  assert.equal(choices(item,catalog,{tier:'Premium'},base.area)[0],alt);
+  assert.equal(choices(item,catalog,{tier:'My preferred products',brands:'second'},base.area)[0],alt);
+  assert.deepEqual(baskets([item,{...item,name:'Other'}],catalog,{},base.area),[]);
+});
+test('templates isolate customers and financial history, reviewed receipt updates prices separately',()=>{
+  const q=createQuote('owner');
+  q.materials=[blankMaterial({name:'Tile',unitPrice:4,priceStatus:'confirmed',packSize:10})];
+  const prices=ledger(q,{action:'receipt',date:'2025-01-01',store:'Home Depot',tax:2,
+    lines:[{name:'Tile',materialId:q.materials[0].id,count:3,unitPrice:8}]});
+  assert.equal(q.receipts[0].total,26);
+  assert.equal(prices[0].packSize,10);
+  assert.equal(q.materials[0].unitPrice,4);
+  const copy=template(q);
+  assert.equal(copy.materials[0].unitPrice,null);
+  for(const field of ['receipts','customer','chatHistory','invoices']) assert.ok(!(field in copy));
+});

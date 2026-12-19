@@ -1,3 +1,4 @@
+const {stores,tiers,key,jobs,calculate} = require('./estimate.mjs');
 const crypto = require('crypto');
 
 function blankMaterial(overrides = {}) {
@@ -81,10 +82,18 @@ function assumptions(q,data) {
   q.targetMarginPercent = number(data.targetMarginPercent,0.01,99.99);
 }
 
-function updateDraft(q,data,workers) {
+function updateDraft(q,data,workers,catalog=[]) {
   check(data?.version === q.version,'Quote changed elsewhere. Reopen it before editing.',409);
   for (const key of Object.keys(q.customer)) q.customer[key] = text(data.customer?.[key]);
   check(!q.customer.email || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(q.customer.email), 'Check the contact email.');
+  if(q.jobType!==data.jobType||q.dimensions!==data.dimensions) delete q.measurements;
+  if (data.calculation) {
+    const {job,length,width,waste,values}=data.calculation;
+    check(typeof job==='string'&&Object.hasOwn(jobs,job)&&values,'Unknown calculator.');
+    const inputs=Object.fromEntries(Object.keys(jobs[job]).map(k=>[k,values[k]]));
+    check(calculate(job,length,width,waste,inputs).length,'Check calculator measurements.');
+    q.calculation={job,length,width,waste,values:inputs};
+  } else delete q.calculation;
   q.jobType = text(data.jobType,4000);
   q.dimensions = text(data.dimensions);
   q.preferredStore = text(data.preferredStore || '',100);
@@ -109,15 +118,26 @@ function updateDraft(q,data,workers) {
     for (const key of fields) m[key] = item[key];
     validateMaterial(m);
     if (old && fields.every(k=>old[k]===m[k])) Object.assign(m,old);
+    m.brand=text(item.brand||'',100);
+    m.tier=tiers.slice(0,3).includes(item.tier)?item.tier:'Standard';
+    m.store=stores.includes(item.store)?item.store:null;
+    if (old && (fields.some(k=>old[k]!==m[k]) || item.store!==old.store)) delete q.purchased?.[old.id];
+    if (item.priceId && item.unitPrice!=null) {
+      const p=catalog.find(v=>v.id===item.priceId);
+      check(p && key(m)===key(p) && p.unitPrice===item.unitPrice,'Price no longer matches. Select it again.');
+      return Object.assign(m,{priceId:p.id,store:p.store,brand:p.brand,tier:p.tier,unitPrice:p.unitPrice,
+        priceStatus:'confirmed',sourceTitle:p.sourceTitle,sourceUrl:p.sourceUrl,checkedAt:p.date});
+    }
+    m.priceId=null;
     if (item.unitPrice == null) {
-      Object.assign(m,{unitPrice:null,priceStatus:'unpriced',sourceUrl:null,sourceTitle:null,store:null});
+      Object.assign(m,{unitPrice:null,priceStatus:'unpriced',sourceUrl:null,sourceTitle:null});
     } else {
       const price = number(item.unitPrice,0.01);
-      if (price !== m.unitPrice || item.sourceUrl !== m.sourceUrl || item.sourceTitle !== m.sourceTitle) {
+      if (old?.store!==m.store || old?.brand!==m.brand || old?.tier!==m.tier || price !== m.unitPrice || item.sourceUrl !== m.sourceUrl || item.sourceTitle !== m.sourceTitle) {
         const match = m.searchCandidates.find(c=>!c.isFixture && c.sourceUrl && c.sourceUrl===item.sourceUrl && c.unitPrice===price);
         check(!item.sourceUrl || match,'Refresh the price for the changed specification.');
         Object.assign(m,{unitPrice:price,priceStatus:'confirmed',sourceUrl:match?.sourceUrl || null,
-          store:match?.store || null,sourceTitle:match?.sourceTitle || text(item.sourceTitle || 'Manual price'),
+          store:match?.store || m.store,sourceTitle:match?.sourceTitle || text(item.sourceTitle || 'Manual price'),
           checkedAt:new Date().toISOString()});
       }
     }

@@ -36,3 +36,12 @@ On a finalized quote, select Create invoice. Enter the issuer, tax amount, payme
 Use Node 24 and Chrome. Run npm test for isolated server tests and npm run test:e2e for desktop and mobile Chrome workflows. Both use in-memory Postgres (PGlite) and simulated AI responses. The optional node scripts/check-gemini.js uses the configured live key with synthetic data and may incur usage. Autofill sends customer fields, conversation, worker names and rates to Gemini. New materials are saved before the browser runs store searches. If interrupted, use Compare all prices to resume.
 
 When Google Search returns a quota limit, automatic comparisons pause for one minute. Use the store links to look up the exact pack and enter its price manually. Check the project's Google AI Studio usage if the limit persists. Dark mode is saved per browser. Open a quote to delete it with confirmation. Quotes with invoices cannot be deleted.
+
+## Handyman workflow
+
+See [the implementation and handoff plan](HANDOFF.md) for formulas, storage, verification and limitations.
+
+1. Open Buying preferences & price history. Save an area, preferred store, brands and quality.
+2. Start a quote, speak or type a job, or choose a saved template. Optional job photos are sent to Gemini for editable suggestions.
+3. In Materials, open Calculate materials from measurements. Check assumptions and pack sizes. Apply & price checks for local matches first and searches for missing prices. Review the basket and confirm. Set supplier and brand before entering manual prices.
+4. Finalize for a private shopping checklist, receipt review and profit tracker. Match receipt rows to exact packs, verify sales tax and totals, and post only once. Enter actual labor and other expenses separately. Use Customer view or Create invoice for customer documents.

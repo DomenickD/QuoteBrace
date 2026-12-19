@@ -174,3 +174,20 @@ test('demo price results are clearly labeled',async()=>{
     if (candidate.unitPrice !== undefined) assert.ok(candidate.sourceUrl);
   }
 });
+
+test('private catalog, templates and receipt data cannot cross account boundaries',async()=>{
+  const owner=await require('../src/auth/users').createUser('another','testpassword','New');
+  const workshop=require('../src/quotes/workshop');
+  const data=await workshop.tools(owner.id);
+  assert.deepEqual(data,{catalog:[],prefs:{},templates:[]});
+  const q=await require('../src/quotes/store').save(require('../src/quotes/model').createQuote(owner.id));
+  for(const route of ['photo','job','template','copy']){
+    const res=await authedFetch('/api/quotes/'+q.id+'/'+route,{method:'POST',body:'{}'});
+    assert.equal(res.status,403);
+  }
+  const store=require('../src/quotes/store');
+  const old={...q};
+  await store.save(q);
+  await assert.rejects(store.save(old,[{id:crypto.randomUUID(),date:new Date().toISOString()}]),{status:409});
+  assert.equal((await workshop.catalog(owner.id)).length,0);
+});

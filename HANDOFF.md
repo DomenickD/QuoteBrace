@@ -1,0 +1,42 @@
+# QuoteBrace | Handyman estimating plan
+
+Goal: one authenticated, phone-friendly workflow for a general handyman, from description through purchases and job profit. Only Lowe's, Home Depot and Mobile Home Depot. Preserve manual quoting without AI. Owner approval before committing extracted expenses, using prices or issuing invoices.
+
+## Build order and acceptance
+1. Owner-only PostgreSQL price history, preferences (area, tier, brands and supplier), reusable templates and copies. No customer details, chat, purchases, invoices or old confirmed prices on copied jobs.
+2. Eight editable measurement calculators. Show assumptions, raw quantities, waste and rounded packs. Compare slab bag and ready-mix costs including delivery. Treat coverage, framing, reinforcement and spacing as inputs to verify, never engineering advice.
+3. Suggest matching products by specification, unit, pack, region and freshness. Compare costs across stores or require a complete single-store basket. Keep dates and sources visible. Google Search returned 429 on the free tier in December 2026. Do not fabricate missing prices. Preserve direct search fallback.
+4. Finalized shopping checklist grouped by supplier. Separate job-only estimated vs actual labor, expenses and reviewed receipts. Keep costs off invoices and customer previews.
+5. Optional photo analysis and voice transcription into editable intake. Receipt extraction requires review before posting. Do not persist raw photos or log keys, receipts or prompts.
+6. Validate calculations, API isolation, state transitions and desktop/mobile browser flows. Record verification below.
+
+## Getting started
+Node 24, npm ci, npm test, npm run test:e2e (Chrome). Local tests use PGlite and mocked AI. Check git status and diff before changes. Railway deploys from main. Production access is unnecessary for automated tests. Never run test data against production. Run scripts/check-gemini.js only with explicit live credentials in environment. Check deployment commit, health and served JS after shipping. No keys in docs.
+
+## Progress and code map
+
+All six steps have implementations. The last known baseline before this expansion was main at 441bdbb. Use git log and Railway deployment metadata for current revision. This repo uses React/Vite, Express 4, node-postgres and per-owner quotes persisted as JSONB.
+
+| Area | Files | Contract |
+|---|---|---|
+| Measurements | server/src/quotes/estimate.mjs, client/src/components/Estimator.jsx | Shared formulas and ranking. Length and width in feet on the real surface, slab depth in inches. One straight run for fencing. Assumptions saved under calculation. calc.mjs rounds waste-adjusted packs and calculates margin. |
+| Persistence | server/src/db.js, quotes/store.js, quotes/workshop.js, quotes/model.js | Startup adds estimating and material_prices. A CTE inserts price history only when a versioned quote update succeeds. All price IDs resolve within the authenticated account. The history starts with new saves and reviewed receipts. No destructive backfill. |
+| Gemini | server/src/gemini/intakeTool.js and realClient.js | Optional measurements returned by conversational intake prefill a reviewable calculator. General tasks still support ad hoc materials. Price lookup uses allowlist.js. Gemini vision receives resized JPEG only on explicit photo selection. No photo storage in QuoteBrace. |
+| API | server/src/quotes/routes.js | Paths relative to /api/quotes. GET /settings returns prefs, templates, catalog and crew. POST /preferences, /:id/template, /:id/copy, /:id/photo and /:id/job. The latter checks version and finalized status. Actions check, receipt and actual persist in the quote. |
+| UI | client/src/pages/QuoteBuilderPage.jsx, components/Estimator.jsx and FieldTools.jsx | Buying preferences on library. Template/copy in editor. Voice and photo in intake. Calculators, basket and catalog in Materials. Private shopping/expense tools after finalization. Customer preview uses separate explicit data. |
+| Tests | server/test, e2e/quote.spec.js and e2e/workshop.spec.js | Two browser profiles, named desktop and mobile. e2e/server.js only binds loopback. Fake speech and AI. Extend both server and UI tests for new features. |
+
+## Pricing and job decisions
+
+- No SKU scraping. Exact normalized name, spec, unit and pack are the compatibility key. A 30-day cutoff and same store area gate bulk suggestions. Older and other-area prices remain individually reviewable. Last observation per store/brand/tier/area wins. Preferences rank alternatives. Budget favors lower price. Only unpriced lines are included in a basket. A single-store choice requires coverage for every pending line. Does not predict stock or driving costs.
+- Saved rates require confirmation. Apply & price can incur Gemini Search charges for unmatched items. If the browser closes after the draft save, restart with Compare all prices. Live search remains quota dependent. Never pass customer fields or worker rates to retail search.
+- Templates retain job text, assumptions, crew and dimensions. Free text may contain private details, so review before reuse. One calculator configuration per job. Matching lines can be recalculated on confirmation. Different pack sizes or discontinued items must be removed manually.
+- Receipts require manual review. Link to exact quote packs or record as individual products. Posted items add history. Job expenses equal receipt totals including purchase tax plus manually entered total labor and other costs. Actual profit assumes the current quote's pre-tax price. Prior invoices remain immutable. Reopening keeps posted expenses and checklist on the same job. Duplicate instead for a new customer.
+- All default coverage, counts and waste are allowances. Review against packaging, actual conditions and approved plans. Ready mix uses a delivered lot with user-entered fees. Include any minimum, fees or additional prep in reviewed costs.
+
+## Verification and follow-up
+
+- Use Node 24. This workstation's default Node 22.6 was too old. A disposable local Node 24 was installed inside node_modules/.qb-tools, which npm ci may remove. Production uses its own runtime.
+- Live opt-in smoke: node scripts/check-workshop.js with GEMINI_API_KEY in environment. Three calls, synthetic images, no DB. Verified 10 x 10 x 4 inch slab, sample receipt pack count/price/tax and nonempty job drawing response. Browser tests use simulated audio and images. Check real phone mic, camera, store availability and local prices with the owner.
+- Next improvements: receipt reversal with price-history correction, multiple measurement zones, catalog paging (current settings loads all owner prices), supplier feeds if available, real-device speech testing. Confirm desired data retention before deleting or backfilling history. Do not expose secrets from Railway or upload actual receipts as test fixtures.
+- Release checks passed on 2026-12-19: production Vite build, 37 server tests, 32 Playwright scenarios (16 desktop and 16 mobile viewport). The live synthetic Gemini smoke passed. No real retailer price or hardware microphone was verified.
