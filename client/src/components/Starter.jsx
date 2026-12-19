@@ -1,7 +1,7 @@
 import React,{useState} from 'react';
 import {api} from '../api';
 import materials from '../starter.json';
-import {key,stores,storeLink,sameArea} from '../../../server/src/quotes/estimate.mjs';
+import {key,stores,storeLink,sameArea,referenceDate} from '../../../server/src/quotes/estimate.mjs';
 
 const byKey=new Map(materials.map(m=>[key(m),m]));
 const categories=[...new Set(materials.map(m=>m.category))];
@@ -20,7 +20,7 @@ export function starterLink(store,m){
   return m.products[store]?.sourceUrl||storeLink(store,{...m,specNotes:m.specNotes||m.detail});
 }
 const dollars=value=>'$'+value.toFixed(2);
-export const referenceDate='2026-12-19';
+export {referenceDate};
 
 export function Starter({catalog,prefs,run,refresh,filter}){
   const [store,choose]=useState(prefs.store||'Home Depot');

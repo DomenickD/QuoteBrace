@@ -1,10 +1,11 @@
 const express = require('express');
-const { updateDraft, check, text, number, assumptions } = require('./model');
+const { blankMaterial,validateMaterial,updateDraft, check, text, number, assumptions } = require('./model');
 const store = require('./store');
 const workshop = require('./workshop');
 const calc = require('./calc.mjs');
 const gemini = require('../gemini/client');
-const {choices} = require('./estimate.mjs');
+const {choices,key} = require('./estimate.mjs');
+const {suggest,measuredJob}=require('./autofill');
 
 const router = express.Router();
 
@@ -79,7 +80,7 @@ router.put('/:id', asyncHandler(async (req,res) => {
   check(q.status==='draft','Reopen the quote first.',409);
   const old=new Map(q.materials.map(m=>[m.id,m.checkedAt]));
   updateDraft(q,req.body,await store.workers(req.user.id),await workshop.catalog(req.user.id));
-  const prices=q.materials.filter(m=>m.unitPrice&&!m.priceId&&m.checkedAt!==old.get(m.id))
+  const prices=q.materials.filter(m=>m.unitPrice&&m.priceStatus==='confirmed'&&!m.starterPrice&&!m.priceId&&m.checkedAt!==old.get(m.id))
     .map(m=>workshop.price(m,q.preferredStore,m.checkedAt,'Confirmed'));
   res.json(await store.save(q,prices));
 }));
@@ -115,6 +116,14 @@ router.post('/:id/chat', asyncHandler(async (req,res) => {
   const message = text(req.body.message,4000);
   check(message && q.jobType,'Enter the job description and a message.');
   const result = await gemini.runIntakeTurn({quote:q,userMessage:message,plan:req.body.plan===true});
+  if(result.suggestion.materials?.length){
+    const tools=await workshop.tools(req.user.id);
+    const seen=new Set(q.materials.map(key));
+    result.suggestion.materials=result.suggestion.materials.filter(m=>{
+      if(seen.has(key(m)))return false;
+      seen.add(key(m));return true;
+    }).map(m=>suggest(m,tools,q.preferredStore));
+  }
   q.chatHistory.push({role:'user',text:message},{role:'model',text:result.reply});
   res.json({quote:await store.save(q),suggestion:result.suggestion});
 }));
@@ -134,11 +143,12 @@ router.post('/:id/intake-chat', asyncHandler(async (req,res) => {
     check(req.body.version===q.version,'Quote changed. Reopen it before continuing.',409);
   }
   const knownWorkers = await store.workers(req.user.id);
-  const result = await gemini.runFullIntakeTurn({quote:q,userMessage:message,knownWorkers,preferences:(await workshop.tools(req.user.id)).prefs});
+  const tools=await workshop.tools(req.user.id);
+  const result = await gemini.runFullIntakeTurn({quote:q,userMessage:message,knownWorkers,preferences:tools.prefs});
   q.chatHistory.push({role:'user',text:message},{role:'model',text:result.reply});
 
   const ex = result.extracted;
-  if (ex.measurements) {q.measurements=ex.measurements;delete q.calculation;}
+  if (ex.measurements) q.measurements=ex.measurements;
   else if ((ex.jobType && ex.jobType!==q.jobType)||(ex.dimensions && ex.dimensions!==q.dimensions)) delete q.measurements;
   if (ex.customer) Object.assign(q.customer,ex.customer);
   if (ex.jobType) q.jobType = ex.jobType;
@@ -158,11 +168,38 @@ router.post('/:id/intake-chat', asyncHandler(async (req,res) => {
   }
 
   const newMaterials = [];
-  for (const m of ex.materials || []) {
-    if (q.materials.some(x=>x.name.toLowerCase()===m.name.toLowerCase())) continue;
-    q.materials.push(m);
-    newMaterials.push(m);
+  const append=m=>{
+    if(q.materials.some(old=>key(old)===key(m)))return;
+    const line=suggest(m,tools,q.preferredStore);
+    q.materials.push(line);
+    newMaterials.push(line);
+  };
+  if(ex.measurements){
+    const {lines,calculation}=measuredJob(ex.measurements,q.calculation,tools,q.preferredStore);
+    check(lines.length,'Check the measurements before calculating supplies.');
+    const changed=['job','length','width','waste'].some(k=>calculation[k]!==q.calculation?.[k])||
+      Object.keys(calculation.values).some(k=>calculation.values[k]!==q.calculation?.values[k]);
+    q.calculation=calculation;
+    if(changed){
+      // A dimension change can also replace a pack (e.g. joist length).
+      // Keep user-entered and approved lines, retire superseded pending calculator rows.
+      const currentKeys=new Set(lines.map(key));
+      q.materials=q.materials.filter(m=>m.calculatedFor!==calculation.job||
+        m.priceStatus==='confirmed'||currentKeys.has(key(m)));
+    }
+    if(changed) for(const line of lines){
+      const old=q.materials.find(m=>key(m)===key(line));
+      if(old?.calculatedFor===calculation.job){
+        if(old.quantityNeeded!==line.quantityNeeded||old.wastePercent!==line.wastePercent){
+          Object.assign(old,line);
+          if(old.unitPrice)old.priceStatus='needs_confirmation';
+        }
+      }else if(!old){
+        append(validateMaterial(blankMaterial({...line,calculatedFor:calculation.job})));
+      }
+    }
   }
+  for (const m of ex.materials || []) append(m);
   check(q.materials.length<=100,'Too many materials. Limit the quote to 100 lines.');
   for (const worker of q.crew) worker.days = q.baseDays==null ? null : q.baseDays+q.bufferDays;
   res.json({quote:await store.save(q),reply:result.reply,newMaterials:newMaterials.map(m=>m.id)});
@@ -193,6 +230,7 @@ router.post('/:id/materials/:materialId/confirm-price', asyncHandler(async (req,
   material.sourceUrl = null;
   material.sourceTitle = text(req.body.sourceTitle || 'Manually entered by owner');
   material.store = null;
+  material.starterPrice=false;material.priceId=null;
   material.checkedAt = new Date().toISOString();
   quote.updatedAt = new Date().toISOString();
   await store.save(quote);

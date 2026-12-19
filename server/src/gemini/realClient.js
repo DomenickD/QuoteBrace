@@ -1,3 +1,11 @@
+const {packs,matchPack}=require('../quotes/autofill');
+const {jobs,calculate}=require('../quotes/estimate.mjs');
+const calculatorLines=Object.fromEntries(Object.entries(jobs).map(([job,values])=>
+  [job,calculate(job,10,10,10,values).map(m=>m.name)]));
+function material(raw){
+  const {name,unit,quantityNeeded,packSize,wastePercent,specNotes}=matchPack(raw);
+  return validateMaterial(blankMaterial({name,unit,quantityNeeded,packSize,wastePercent,specNotes:specNotes||''}));
+}
 const { GoogleGenAI } = require('@google/genai');
 const { GEMINI_API_KEY, GEMINI_MODEL } = require('../config');
 const { SYSTEM_INSTRUCTION, schema, INTAKE_SYSTEM_INSTRUCTION, intakeSchema } = require('./intakeTool');
@@ -31,6 +39,7 @@ async function generateEstimate(models, request) {
 
 async function runIntakeTurn({quote:q,userMessage,plan}, models=ai.models) {
   const context = {
+    starterPacks:packs,
     job:q.jobType, dimensions:q.dimensions, workers:q.crew.length, idealDays:q.baseDays,
     bufferDays:q.bufferDays, labor:crewTotal(q.crew), otherCosts:q.otherCosts,
     marginPercent:q.targetMarginPercent, totals:computeTotals(q),
@@ -52,8 +61,7 @@ async function runIntakeTurn({quote:q,userMessage,plan}, models=ai.models) {
       suggestion.bufferDays = number(result.bufferDays,plan ? 0.01 : 0,3650);
       suggestion.bufferNote = text(result.bufferNote || result.reply,2000);
     }
-    suggestion.materials = (result.materials || []).slice(0,30).map(({name,unit,quantityNeeded,packSize,wastePercent,specNotes})=>
-      validateMaterial(blankMaterial({name,unit,quantityNeeded,packSize,wastePercent,specNotes:specNotes || ''})));
+    suggestion.materials = (result.materials || []).slice(0,30).map(material);
     check(result.reply);
     return {reply:text(result.reply,8000),suggestion};
   } catch (err) {
@@ -66,7 +74,7 @@ async function runIntakeTurn({quote:q,userMessage,plan}, models=ai.models) {
 
 async function runFullIntakeTurn({quote:q,userMessage,knownWorkers,preferences}, models=ai.models) {
   const context = {
-    preferences, customer:q.customer, jobType:q.jobType, dimensions:q.dimensions,
+    starterPacks:packs,calculatorLines,measurements:q.measurements,preferences, customer:q.customer, jobType:q.jobType, dimensions:q.dimensions,
     baseDays:q.baseDays, bufferDays:q.bufferDays,
     crew:q.crew.map(({name,dayRate})=>({name,dayRate})),
     materials:q.materials.map(({name,specNotes,unit,quantityNeeded,packSize,wastePercent})=>
@@ -88,9 +96,13 @@ async function runFullIntakeTurn({quote:q,userMessage,knownWorkers,preferences},
     if(result.measurements){
       const {job,lengthFt,widthFt,thicknessIn}=result.measurements;
       const positive=n=>Number.isFinite(n)&&n>0&&n<100000;
-      if(Object.hasOwn(require('../quotes/estimate.mjs').jobs,job)&&positive(lengthFt)
+      if(Object.hasOwn(jobs,job)&&positive(lengthFt)
         &&(job==='Fencing'||positive(widthFt))&&(job!=='Concrete'||positive(thicknessIn))){
         extracted.measurements={job,lengthFt,widthFt,thicknessIn};
+        const {coats,baseDepthIn,wastePercent}=result.measurements;
+        if(Number.isInteger(coats)&&positive(coats))extracted.measurements.coats=coats;
+        if(Number.isFinite(baseDepthIn)&&baseDepthIn>=0)extracted.measurements.baseDepthIn=baseDepthIn;
+        if(Number.isFinite(wastePercent)&&wastePercent>=0&&wastePercent<=100)extracted.measurements.wastePercent=wastePercent;
       }
     }
     if (result.customer) {
@@ -110,8 +122,7 @@ async function runFullIntakeTurn({quote:q,userMessage,knownWorkers,preferences},
         name:text(name,100), dayRate: dayRate!=null ? number(dayRate,0.01) : null,
       }));
     }
-    extracted.materials = (result.materials || []).slice(0,30).map(({name,unit,quantityNeeded,packSize,wastePercent,specNotes})=>
-      validateMaterial(blankMaterial({name,unit,quantityNeeded,packSize,wastePercent,specNotes:specNotes || ''})));
+    extracted.materials = (result.materials || []).slice(0,30).map(material);
     return {reply:text(result.reply,8000),extracted};
   } catch (err) {
     if (err?.publicMessage) throw err; // a check() failure above - keep its message/status

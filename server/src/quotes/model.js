@@ -1,3 +1,4 @@
+const {reference}=require('./autofill');
 const {stores,tiers,compatible,jobs,calculate} = require('./estimate.mjs');
 const crypto = require('crypto');
 
@@ -90,6 +91,7 @@ function updateDraft(q,data,workers,catalog=[]) {
   if (data.calculation) {
     const {job,length,width,waste,values}=data.calculation;
     check(typeof job==='string'&&Object.hasOwn(jobs,job)&&values,'Unknown calculator.');
+    if(job==='Concrete'&&values['Stakes per pack']===undefined)values['Stakes per pack']=1;
     const inputs=Object.fromEntries(Object.keys(jobs[job]).map(k=>[k,values[k]]));
     check(calculate(job,length,width,waste,inputs).length,'Check calculator measurements.');
     q.calculation={job,length,width,waste,values:inputs};
@@ -122,11 +124,22 @@ function updateDraft(q,data,workers,catalog=[]) {
     m.tier=tiers.slice(0,3).includes(item.tier)?item.tier:'Standard';
     m.store=stores.includes(item.store)?item.store:null;
     if (old && (fields.some(k=>old[k]!==m[k]) || item.store!==old.store)) delete q.purchased?.[old.id];
+    const status=item.priceStatus==='needs_confirmation'?'needs_confirmation':'confirmed';
+    m.starterPrice=false;
+    if(item.starterPrice&&item.unitPrice!=null&&!item.priceId){
+      // Only the bundled listing can supply reference metadata. Never treat it as a local observation.
+      if(old?.starterPrice&&m.sourceUrl===old.sourceUrl&&m.store===old.store&&old.unitPrice===item.unitPrice&&m.unitPrice===old.unitPrice){
+        return {...m,starterPrice:true,priceStatus:status,brand:old.brand,tier:old.tier};
+      }
+      const ref=reference(m,m.store);
+      check(ref&&ref.unitPrice===item.unitPrice,'Starter price changed. Check the listing or enter a local price.');
+      return Object.assign(m,ref,{priceStatus:status});
+    }
     if (item.priceId && item.unitPrice!=null) {
       const p=catalog.find(v=>v.id===item.priceId);
       check(p && compatible(m,p) && p.unitPrice===item.unitPrice,'Price no longer matches. Select it again.');
       return Object.assign(m,{priceId:p.id,sku:p.sku,productId:p.productId,store:p.store,brand:p.brand,tier:p.tier,unitPrice:p.unitPrice,
-        priceStatus:'confirmed',sourceTitle:p.sourceTitle,sourceUrl:p.sourceUrl,checkedAt:p.date});
+        priceStatus:status,sourceTitle:p.sourceTitle,sourceUrl:p.sourceUrl,checkedAt:p.date});
     }
     m.priceId=null;
     m.sku=null; m.productId=null;
@@ -134,6 +147,7 @@ function updateDraft(q,data,workers,catalog=[]) {
       Object.assign(m,{unitPrice:null,priceStatus:'unpriced',sourceUrl:null,sourceTitle:null});
     } else {
       const price = number(item.unitPrice,0.01);
+      m.priceStatus=status;
       if (old?.store!==m.store || old?.brand!==m.brand || old?.tier!==m.tier || price !== m.unitPrice || item.sourceUrl !== m.sourceUrl || item.sourceTitle !== m.sourceTitle) {
         const match = m.searchCandidates.find(c=>!c.isFixture && c.sourceUrl && c.sourceUrl===item.sourceUrl && c.unitPrice===price);
         check(!item.sourceUrl || match,'Refresh the price for the changed specification.');

@@ -1,0 +1,46 @@
+const {test,expect}=require('@playwright/test');
+
+test('Gemini intake calculates supplies and keeps starter prices pending until reviewed',async({page},info)=>{
+  const click=name=>page.getByRole('button',{name,exact:true}).click();
+  const send=async message=>{
+    await page.getByLabel('Describe the job to Gemini').fill(message);
+    await click('Send');
+    await expect(page.getByLabel('Describe the job to Gemini')).toHaveValue('');
+  };
+  await page.goto('/');
+  await page.getByLabel('Username').fill('autofill'+info.project.name);
+  await page.getByLabel('Password').fill('sample-password');
+  await click('Sign in');
+  await click('+ New quote');
+  await page.getByLabel('Customer name').fill('Sample');
+  await send('Measured slab 10');
+  const review=page.locator('.price-review');
+  await expect(review).toContainText('62 packs of 0.6 cu ft');
+  await expect(review).toContainText('1 pack of 20 each');
+  await expect(review).toContainText('$451.77');
+  await expect(page.getByLabel('Suggested $ / pack')).toHaveCount(3);
+  await expect(page.getByRole('button',{name:'Finalize quote'})).toBeDisabled();
+  await click('Save draft');
+  await click('‹ All quotes');
+  await page.locator('.entry').first().click();
+  await expect(review).toContainText('Starter reference');
+  await click('Talk to Gemini');
+  await send('Measured slab 12');
+  await expect(review).toContainText('74 packs of 0.6 cu ft');
+  await expect(page.getByLabel('Material',{exact:true})).toHaveCount(3);
+  await click('Edit Concrete mix');
+  await expect(page.getByLabel('Material',{exact:true}).first()).toBeFocused();
+  await page.getByLabel('Suggested $ / pack').first().fill('7');
+  await click('Approve suggested prices (2)');
+  await expect(page.getByRole('button',{name:'Finalize quote'})).toBeEnabled();
+  await click('Save draft');
+  await expect(page.getByText('Draft saved')).toBeVisible();
+  const data=await (await page.request.get('/api/quotes/settings')).json();
+  expect(data.catalog.map(m=>m.unitPrice)).toEqual([7]);
+  await click('‹ All quotes');
+  await click('+ New quote');
+  await send('Measured slab 10');
+  await expect(review).toContainText('Saved price');
+  await expect(page.getByLabel('Suggested $ / pack').first()).toHaveValue('7');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+});

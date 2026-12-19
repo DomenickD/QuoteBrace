@@ -14,7 +14,9 @@ Create a quote, enter the customer and scope, and select workers. Adding the sam
 
 Use **Suggest buffer & materials** to review a proposed allowance and supplies. Apply suggestions to the draft and check quantities. Chat uses the last 12 messages and estimate details including aggregate labor, costs and margin. Contact fields and worker names are excluded. Keep private details out of free text.
 
-**Get started quickly.** On the Quotes page open **Price book → Starter materials**. Pick a store, ZIP and trade. Check the linked listings and tick the items you use. Edit local pack prices and select **Save verified prices**. You can also search the 110 starter materials directly from **Add from price catalog** on a new quote. Public reference prices are dated examples. Mobile Home Depot requires a local price check.
+**Fill out with Gemini.** Describe the work with units, for example “Pour a 10 ft by 10 ft slab, 4 inches thick, in two days.” Check the measurements and review suggested materials, packs, waste and prices. Fresh saved prices for the quote's area come first. Dated starter estimates are available to everyone. Edit individual rows or approve the suggested prices together. Fill any missing costs before finalizing. Approving a reference for a quote leaves your private price book unchanged.
+
+**Get started quickly.** On the Quotes page open **Price book → Starter materials**. Pick a store, ZIP and trade. Check the linked listings and tick the items you use. Edit local pack prices and select **Save verified prices**. You can also search the 111 starter materials directly from **Add from price catalog** on a new quote. Public reference prices are dated examples. Mobile Home Depot requires a local price check.
 
 **Compare 3 stores** and **Apply & price** use your private PostgreSQL price book. No AI tokens, paid pricing APIs or retailer accounts are required. These are saved observations. Open the retailer link to check the local pack, price, tax and availability. Use **Record price** to save a verified price, then **Use saved** to apply it to the quote. Missing prices stay blank.
 

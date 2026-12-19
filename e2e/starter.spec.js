@@ -12,6 +12,8 @@ test('empty account can price starter packs and use them on a quote',async({page
   await expect(page.getByLabel('Local price per pack')).toHaveValue('6.18');
   await page.getByLabel('Local price per pack').fill('6.50');
   await page.getByLabel('Verify Form board').check();
+  await expect(page.getByLabel('Local price per pack').last()).toHaveValue('8.62');
+  await page.getByLabel('Local price per pack').last().fill('');
   await expect(page.getByText('Save verified prices (2)')).toBeDisabled();
   await page.getByLabel('Local price per pack').last().fill('4');
   await click('Review selected');

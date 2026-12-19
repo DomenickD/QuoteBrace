@@ -65,3 +65,46 @@ test('starter catalog covers standard calculator packs, has unique keys and link
     }
   }
 });
+
+test('autofill uses recent local prices before references and never prices an incompatible pack',()=>{
+  const {suggest}=require('../src/quotes/autofill');
+  const glue=blankMaterial({name:'Wood glue',specNotes:'8 oz',unit:'bottle'});
+  const saved={...glue,store:'Home Depot',date:new Date().toISOString(),area:'40404',unitPrice:7};
+  const tools={prefs:{store:"Lowe's"},catalog:[saved]};
+  const match=suggest(glue,tools,'40404');
+  assert.equal(match.unitPrice,7);
+  assert.equal(match.priceId,saved.id);
+  assert.equal(match.priceStatus,'needs_confirmation');
+  const fallback=suggest(glue,tools,'99999');
+  assert.ok(fallback.starterPrice);
+  assert.equal(fallback.store,"Lowe's");
+  assert.equal(fallback.unitPrice,5.68);
+  saved.date='2000-01-01';
+  assert.equal(suggest(glue,tools,'40404').starterPrice,true);
+  assert.equal(suggest({...glue,packSize:2},tools,'40404').unitPrice,null);
+  assert.equal(suggest(blankMaterial({name:'Vinyl skirting panel'}),tools,'40404').unitPrice,null);
+});
+
+test('draft saves cannot promote a pending starter price or change its source',()=>{
+  const {updateDraft}=require('../src/quotes/model');
+  const {suggest}=require('../src/quotes/autofill');
+  const q=createQuote('owner');
+  const m=suggest(blankMaterial({name:'Wood glue',specNotes:'8 oz',unit:'bottle'}),{prefs:{},catalog:[]},'');
+  updateDraft(q,{...q,materials:[{...m,sourceUrl:'https://example.com'}]},[]);
+  assert.equal(q.materials[0].priceStatus,'needs_confirmation');
+  assert.notEqual(q.materials[0].sourceUrl,'https://example.com');
+  assert.throws(()=>updateDraft(q,{...q,materials:[{...m,unitPrice:1}]},[]),{status:400});
+});
+
+test('concrete and paint jobs respect stated inputs and individual stake pricing',()=>{
+  const {measuredJob}=require('../src/quotes/autofill');
+  const slab={job:'Concrete',lengthFt:10,widthFt:10,thicknessIn:4,wastePercent:0};
+  const tools={prefs:{},catalog:[]};
+  const {lines}=measuredJob(slab,null,tools,'');
+  assert.equal(lines[0].wastePercent,0);
+  assert.equal(lines.at(-1).packSize,20);
+  tools.catalog.push({...lines.at(-1),packSize:1,date:new Date().toISOString(),unitPrice:1});
+  assert.equal(measuredJob(slab,null,tools,'').lines.at(-1).packSize,1);
+  const painted=measuredJob({job:'Painting',lengthFt:35,widthFt:10,coats:3});
+  assert.equal(painted.lines[0].quantityNeeded,3);
+});

@@ -1,9 +1,10 @@
+export const referenceDate='2026-12-19';
 import {round2,materialLineTotal} from './calc.mjs';
 export const stores=["Lowe's","Home Depot","Mobile Home Depot"];
 export const tiers=['Budget','Standard','Premium','My preferred products'];
 // Defaults are editable estimating assumptions. Area always means actual surface area.
 export const jobs={
-  Concrete:{'Thickness (in)':4,'Base depth (in)':0,'Bag yield (cu ft)':0.6,'Form length (ft)':8,'Stake spacing (ft)':2,'Reinforcement coverage (sq ft, 0 to omit)':0},
+  Concrete:{'Thickness (in)':4,'Base depth (in)':0,'Bag yield (cu ft)':0.6,'Form length (ft)':8,'Stake spacing (ft)':2,'Reinforcement coverage (sq ft, 0 to omit)':0,'Stakes per pack':1},
   Deck:{'Board face (in)':5.5,'Board length (ft)':12,'Joist spacing (in)':16,'Posts per plan':0,'Fasteners per crossing':2},
   Flooring:{'Box coverage (sq ft)':20,'Underlay roll (sq ft)':100,'Transitions':1},
   Painting:{'Coats':2,'Coverage per gallon (sq ft)':350,'Primer coats':1,'Roller covers':2,'Tape rolls':1},
@@ -18,7 +19,7 @@ export function calculate(job,length,width,waste,values) {
   const args=Object.keys(defaults).map(k=>values[k]);
   if (![length,width,waste,...args].every(n=>Number.isFinite(n)&&n>=0&&n<=100000)
       || !length || !width || waste>100 || args.some((n,i)=>!n&&Object.values(defaults)[i]!==0)) return [];
-  const [a,b,c,d,e,f]=args;
+  const [a,b,c,d,e,f,g]=args;
   const area=length*width, perimeter=2*(length+width);
   const ceil=Math.ceil;
   const lines=[];
@@ -30,7 +31,7 @@ export function calculate(job,length,width,waste,values) {
       add('Concrete mix',area*a/12,'cu ft',c,waste,'Bag yield '+c+' cu ft');
       add('Gravel base',area*b/324,'cu yd',1);
       add('Form board',perimeter,'ft',d);
-      add('Form stake',2*(ceil(length/e)+ceil(width/e)),'each',1,0);
+      add('Form stake',2*(ceil(length/e)+ceil(width/e)),'each',g,0);
       if(f) add('Reinforcement mesh',area,'sq ft',f);
       break;
     case 'Deck': {

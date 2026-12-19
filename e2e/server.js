@@ -7,7 +7,10 @@ const gemini=require('../server/src/gemini/client');
 const {blankMaterial}=require('../server/src/quotes/model');
 gemini.photo=async kind=>kind==='receipt'?{store:'Home Depot',date:new Date().toISOString().slice(0,10),tax:3,
   lines:[{name:'Sample product',count:2,unitPrice:20}]}:{description:'Replace cracked tile'};
-gemini.runFullIntakeTurn=async({userMessage})=>userMessage==='Slab calculator'
+gemini.runFullIntakeTurn=async({userMessage})=>userMessage.startsWith('Measured slab')
+  ? {reply:'Review the slab',extracted:{jobType:'Slab',dimensions:userMessage,baseDays:2,
+      crew:[{name:'Slab Worker',dayRate:160}],measurements:{job:'Concrete',lengthFt:userMessage.endsWith('12')?12:10,widthFt:10,thicknessIn:4}}}
+  :userMessage==='Slab calculator'
   ? {reply:'Review measurements',extracted:{jobType:'Slab',dimensions:'12 x 14 ft',measurements:{job:'Concrete',lengthFt:12,widthFt:14,thicknessIn:5}}}
   : ({reply:'What thickness?',extracted:{
   jobType:'Concrete slab',dimensions:'10 x 10 ft',baseDays:1,
@@ -16,6 +19,7 @@ gemini.runIntakeTurn=async()=>({reply:'Allow for weather',suggestion:{bufferDays
 (async()=>{
   await require('../server/src/db').migrate();
   for (const browser of ['desktop','mobile']) {
+    await require('../server/src/auth/users').createUser('autofill'+browser,process.env.SEED_PASSWORD,'Autofill');
     await require('../server/src/auth/users').createUser('starter'+browser,process.env.SEED_PASSWORD,'Empty price book');
     const user=await require('../server/src/auth/users').createUser('tester'+browser,process.env.SEED_PASSWORD,'Example');
     await require('../server/src/quotes/workshop').recordPrices(user.id,['Forms','Tile','Trim'].map(name=>({

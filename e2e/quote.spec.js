@@ -13,7 +13,7 @@ test('chat, pricing, payroll, finalization and invoice history',async({page},inf
   await fill('Customer name',customer);
   await fill('Describe the job to Gemini','one day concrete slab 10x10');
   await click('Send');
-  await click('Use saved $75.00');
+  await click('Confirm $75.00');
   await expect(page.getByLabel('Customer name')).toHaveValue(customer);
   await click('Suggest buffer & materials');
   await click('Apply to draft');

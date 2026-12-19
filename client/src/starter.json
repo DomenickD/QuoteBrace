@@ -1,6 +1,6 @@
 [
   {"category":"Concrete","name":"Concrete mix","unit":"cu ft","packSize":0.6,"specNotes":"Bag yield 0.6 cu ft","detail":"Quikrete 80 lb","products":{"Lowe's":{"brand":"Quikrete","sku":"10385","sourceUrl":"https://www.lowes.com/pd/QUIKRETE-80-lb-Gray-High-Strength-Concrete-Mix/3006075","price":null},"Home Depot":{"brand":"Quikrete","sku":"169765","sourceUrl":"https://www.homedepot.com/p/100318511","price":6.18}}},
-  {"category":"Concrete","name":"Form board","unit":"ft","packSize":8,"specNotes":"","detail":"","products":{}},
+  {"category":"Concrete","name":"Form board","unit":"ft","packSize":8,"specNotes":"","detail":"2 x 6 x 8 ft SPF allowance · check depth","products":{"Home Depot":{"model":"96032","sourceUrl":"https://www.homedepot.com/b/Lumber-Composites-Dimensional-Lumber/2x6/8-ft/N-5yc1vZc3tcZ1z0ywy6Z1z1rkql","price":8.62}}},
   {"category":"Concrete","name":"Form stake","unit":"each","packSize":1,"specNotes":"","detail":"","products":{}},
   {"category":"Concrete","name":"Gravel base","unit":"cu yd","packSize":1,"specNotes":"","detail":"","products":{}},
   {"category":"Concrete","name":"Reinforcement mesh","unit":"sq ft","packSize":35,"specNotes":"5 x 7 ft","detail":"","products":{}},
@@ -108,5 +108,6 @@
   {"category":"Mobile home","name":"Bathroom vanity","unit":"each","packSize":1,"specNotes":"","detail":"","products":{}},
   {"category":"Mobile home","name":"Entry steps","unit":"each","packSize":1,"specNotes":"","detail":"","products":{}},
   {"category":"Mobile home","name":"Handrail","unit":"each","packSize":1,"specNotes":"","detail":"","products":{}},
-  {"category":"Mobile home","name":"Roof coating","unit":"gal","packSize":5,"specNotes":"","detail":"","products":{}}
+  {"category":"Mobile home","name":"Roof coating","unit":"gal","packSize":5,"specNotes":"","detail":"","products":{}},
+  {"category":"Concrete","name":"Form stake","unit":"each","packSize":20,"specNotes":"","detail":"2 x 2 x 18 in stakes · bundle of 20","products":{"Home Depot":{"model":"2218GS","sourceUrl":"https://www.homedepot.com/b/Outdoors-Garden-Center-Plant-Support/Wood/Stake/20/N-5yc1vZbx6iZ1z0ryqvZ1z1yury","price":16.89}}}
 ]

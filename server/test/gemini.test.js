@@ -38,3 +38,31 @@ test('autofill retries a deadline once and preserves quota errors',async()=>{
     throw Object.assign(new Error(),{status:429});
   }}),{status:429});
 });
+
+test('intake can select starter packs without receiving catalog prices or setting its own price',async()=>{
+  const {runFullIntakeTurn}=require('../src/gemini/realClient');
+  const {extracted}=await runFullIntakeTurn({quote:createQuote('tester'),userMessage:'Glue two joints'},{
+    async generateContent({contents}){
+      const {context}=JSON.parse(contents.at(-1).parts[0].text);
+      assert.ok(context.starterPacks.length>=110);
+      assert.ok(!JSON.stringify(context.starterPacks).includes('sourceUrl'));
+      const [starterId,name,unit,packSize]=context.starterPacks.find(p=>p[1]==='Wood glue');
+      return {text:JSON.stringify({reply:'Check the glue',materials:[
+        {starterId,name,unit,packSize,quantityNeeded:2,wastePercent:0,unitPrice:0.01,priceStatus:'confirmed'},
+        {starterId,name,unit,packSize,quantityNeeded:1,wastePercent:0,specNotes:'32 oz'}
+      ]})};
+    }
+  });
+  const [glue,other]=extracted.materials;
+  assert.equal(glue.unitPrice,null);
+  assert.equal(glue.specNotes,'8 oz');
+  assert.equal(other.specNotes,'32 oz');
+});
+
+test('partial slab dimensions require follow-up before the calculator runs',async()=>{
+  const {runFullIntakeTurn}=require('../src/gemini/realClient');
+  const {extracted}=await runFullIntakeTurn({quote:createQuote('owner'),userMessage:'10 x 10 slab'},{
+    async generateContent(){return {text:JSON.stringify({reply:'Thickness?',measurements:{job:'Concrete',lengthFt:10,widthFt:10}})};}
+  });
+  assert.equal(extracted.measurements,undefined);
+});

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {LibraryTools,Calculator,Basket,PricePicker} from '../components/Estimator.jsx';
 import {JobPanel,Capture} from '../components/FieldTools.jsx';
+import {starterFor} from '../components/Starter';
 import {Comparison,ChangeNotice,PriceSheet} from '../components/PriceBook';
 import { api } from '../api.js';
 import { computeTotals, materialLineTotal } from '../../../server/src/quotes/calc.mjs';
@@ -20,26 +21,63 @@ function Field({label,value,onChange,type='text',...props}) {
     {...props}/></label>;
 }
 
+function PriceReview({materials,change}) {
+  const pending=materials.filter(m=>m.priceStatus==='needs_confirmation');
+  if(!pending.length)return null;
+  const missing=materials.filter(m=>!m.unitPrice);
+  const total=materials.reduce((sum,m)=>sum+(m.unitPrice&&m.packSize>0?materialLineTotal(m).lineTotal:0),0);
+  return <div className="price-review">
+    <h3>Review material prices</h3>
+    <p>Check pack sizes and local costs. Starter prices are dated estimates. Approving them applies them to this quote only.</p>
+    {pending.map(m=>{
+      const {packsToBuy,lineTotal}=materialLineTotal(m);
+      return <div key={m.id} className="review-item">
+        <div><strong>{m.name}</strong> · {m.specNotes} {m.brand} {m.starterPrice&&starterFor(m)?.detail}
+          <div>{m.starterPrice?'Starter reference':'Saved price'} · {m.store||'Manual'} · {m.checkedAt?.slice(0,10)}</div>
+          <div>{m.quantityNeeded?.toLocaleString('en-US',{maximumFractionDigits:3})} {m.unit} + {m.wastePercent}% waste</div>
+          {m.sourceUrl&&<a href={m.sourceUrl} target="_blank" rel="noreferrer">Check listing ↗</a>}
+        </div>
+        <div>{packsToBuy} {packsToBuy===1?'pack':'packs'} of {m.packSize} {m.unit} × {money(m.unitPrice)} · <b>{money(lineTotal)}</b>
+          <button className="link" aria-label={'Edit '+m.name} onClick={()=>{
+            const line=document.getElementById('material-'+m.id);
+            line.scrollIntoView({block:'center'});
+            line.querySelector('input')?.focus({preventScroll:true});
+          }}>Edit</button>
+        </div>
+      </div>;
+    })}
+    {missing.length>0&&<p>Still needs a price · {missing.map(m=>m.name).join(', ')}</p>}
+    <p><strong>{missing.length?'Priced materials only':'Material subtotal'} · {money(total)}</strong></p>
+    <button onClick={()=>change({materials:materials.map(m=>m.priceStatus==='needs_confirmation'?{...m,priceStatus:'confirmed'}:m)})}>
+      Approve suggested prices ({pending.length})</button>
+  </div>;
+}
+
 function Material({m,settings,area,update,remove,showPrices,run,refresh,locked}) {
+  const pending=m.priceStatus==='needs_confirmation';
   const [expanded,expand]=useState(false);
   React.useEffect(()=>{if(showPrices)expand(true);},[showPrices]);
   function field(key,label,type) {
-    return <Field {...{label,type}} value={m[key]} onChange={value=>update({[key]:value,priceId:null,sku:null,productId:null,unitPrice:null,
+    return <Field {...{label,type}} value={m[key]} onChange={value=>update(
+      (key==='quantityNeeded'||key==='wastePercent')&&(m.priceId||m.starterPrice)
+        ?{[key]:value,priceStatus:'needs_confirmation'}
+        :{[key]:value,starterPrice:false,priceId:null,sku:null,productId:null,unitPrice:null,
       sourceUrl:null,sourceTitle:null,priceStatus:'unpriced',searchCandidates:[],searchReport:[]})}/>;
   }
   const line = m.unitPrice>0 && m.packSize>0 ? materialLineTotal(m) : null;
-  return <article>
+  return <article id={'material-'+m.id}>
     <div className="row"><strong>{line ? line.packsToBuy+(line.packsToBuy===1?' pack · ':' packs · ')+money(line.lineTotal) : 'Price needed'}</strong>
       {!locked && <button className="link" onClick={remove}>Remove</button>}</div>
     <div className="grid">
       {field('name','Material')}{field('specNotes','Specification')}
       {field('quantityNeeded','Quantity','number')}{field('unit','Unit')}
       {field('packSize','Units per pack','number')}{field('wastePercent','Waste %','number')}
-      <Field label="Confirmed $ / pack" type="number" value={m.unitPrice} onChange={unitPrice=>update({
-        unitPrice,priceId:null,priceStatus:unitPrice>0?'confirmed':'unpriced',sourceUrl:null,sourceTitle:null})}/>
+      <Field label={pending?'Suggested $ / pack':'Confirmed $ / pack'} type="number" value={m.unitPrice} onChange={unitPrice=>update({
+        unitPrice,starterPrice:false,sku:null,productId:null,priceId:null,priceStatus:unitPrice>0?'confirmed':'unpriced',sourceUrl:null,sourceTitle:null})}/>
       {m.sourceUrl ? <a href={m.sourceUrl} rel="noreferrer" target="_blank">{m.sourceTitle}</a> :
         <Field label="Source note" value={m.sourceTitle} onChange={sourceTitle=>update({sourceTitle})}/>}
     </div>
+    {pending&&!locked&&<button onClick={()=>update({priceStatus:'confirmed'})}>Confirm {money(m.unitPrice)}</button>}
     {!locked&&<PricePicker {...{m,update,settings,area}}/>}
     <ChangeNotice m={m} catalog={settings.catalog} area={area}/>
     {!locked&&<button className="secondary" aria-expanded={expanded} onClick={()=>expand(!expanded)}>
@@ -130,6 +168,8 @@ export default function QuoteBuilderPage() {
   const days=(q.baseDays||0)+(q.bufferDays||0);
   const labor=q.crew.reduce((n,w)=>n+w.dayRate*days,0);
   const totals=computeTotals({...q,crew:q.crew.map(w=>({...w,days}))});
+  const toReview=q.materials.filter(m=>m.priceStatus==='needs_confirmation').length;
+  const missingPrices=q.materials.filter(m=>!m.unitPrice).length;
   const ready=totals.readyToFinalize.ready && q.baseDays>0 && q.bufferDays!=null && q.targetMarginPercent>0 &&
     q.targetMarginPercent<100 && q.otherCosts>=0 && q.crew.every(w=>w.dayRate>0);
   function change(patch) { setQ({...q,...patch}); setDirty(true); }
@@ -173,7 +213,7 @@ export default function QuoteBuilderPage() {
       saved(result.quote);
       setIntakeMsg('');
       setSettings(await api.settings());
-      if(result.newMaterials?.length) show(n=>n+1);
+      show(0);
     },'Gemini is filling out the form…');
   }
   function applyAndPrice(patch){
@@ -271,6 +311,8 @@ export default function QuoteBuilderPage() {
           materials - I'll fill in the form as we go and ask if anything essential is missing.</p>
         {[...q.chatHistory].reverse().find(t=>t.role==='model') &&
           <div className="bubble model">{[...q.chatHistory].reverse().find(t=>t.role==='model').text}</div>}
+        {(toReview>0||missingPrices>0)&&<button onClick={()=>document.getElementById('supplies').scrollIntoView({block:'start'})}>
+          Review materials · {toReview} suggested prices · {missingPrices} missing</button>}
         {q.measurements&&<button className="secondary" onClick={()=>{
           const calculator=document.getElementById('calculator');
           calculator.open=true; calculator.scrollIntoView({block:'start'});
@@ -313,8 +355,9 @@ export default function QuoteBuilderPage() {
         {!locked && live && <button onClick={()=>ask(true)}>Suggest buffer & materials</button>}
         {!locked && !live && <p>Manual mode · Set GEMINI_API_KEY on the server for planning and chat. Saved prices work without a key.</p>}
       </section>
-      <section><small>03 / Supplies</small><h2>Materials</h2>
-        <p>Check pack sizes and local prices before confirming. Changes to specifications or quantities clear the price.</p>
+      <section id="supplies"><small>03 / Supplies</small><h2>Materials</h2>
+        <p>Check pack sizes and local prices before confirming. Changes to specifications clear the price. Review prices after changing quantities.</p>
+        {!locked&&<PriceReview materials={q.materials} change={change}/>}
         {!locked&&<><Calculator key={q.id+JSON.stringify(q.measurements)} {...{q,change,applyAndPrice}}/><Basket {...{q,settings,change}}/></>}
         {q.materials.map((m,i)=><Material key={m.id} area={q.preferredStore} {...{m,showPrices,run,refresh,locked,settings}}
           remove={()=>change({materials:q.materials.filter(x=>x!==m)})}
@@ -348,7 +391,7 @@ export default function QuoteBuilderPage() {
         {q.chatHistory.map((t,i)=><div className={'bubble '+t.role} key={i}>{t.text}</div>)}
         {proposal && !locked && <article>
           {proposal.bufferDays!=null && <p>Set buffer to {proposal.bufferDays} days · {proposal.bufferNote}</p>}
-          {proposal.materials.map(m=><p key={m.id}>+ {m.quantityNeeded} {m.unit} · {m.name}</p>)}
+          {proposal.materials.map(m=><p key={m.id}>+ {m.quantityNeeded} {m.unit} · {m.name} {m.unitPrice?money(m.unitPrice)+' per pack for review':' · Price needed'}</p>)}
           <button onClick={()=>{
             const {materials,...patch}=proposal;
             change({...patch,materials:[...q.materials,...materials]});

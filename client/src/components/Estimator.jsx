@@ -44,11 +44,11 @@ export function LibraryTools({settings,open,run,refresh}){
 }
 
 const describe=p=>[p.brand,p.sku,p.tier,p.store||'Manual',p.area,p.origin,p.date.slice(0,10),!fresh(p)&&'Historical'].filter(Boolean).join(' · ');
-export const usePrice=p=>({priceId:p.id,sku:p.sku,productId:p.productId,checkedAt:p.date,unitPrice:p.unitPrice,sourceTitle:p.sourceTitle,sourceUrl:p.sourceUrl,
+export const usePrice=p=>({starterPrice:false,priceId:p.id,sku:p.sku,productId:p.productId,checkedAt:p.date,unitPrice:p.unitPrice,sourceTitle:p.sourceTitle,sourceUrl:p.sourceUrl,
   store:p.store,tier:p.tier,brand:p.brand,priceStatus:'confirmed'});
 export function PricePicker({m,settings,area,update}){
   const options=choices(m,settings.catalog,settings.prefs,area);
-  const manual=patch=>update({...patch,priceId:null,sku:null,productId:null,sourceUrl:null,sourceTitle:null,unitPrice:null,priceStatus:'unpriced'});
+  const manual=patch=>update({...patch,starterPrice:false,priceId:null,sku:null,productId:null,sourceUrl:null,sourceTitle:null,unitPrice:null,priceStatus:'unpriced'});
   return <>
     <details><summary>Store, brand & quality {m.store?'· '+m.store:''}</summary>
       <Pick label="Supplier" options={stores} empty="Unassigned" value={m.store} onChange={store=>manual({store})}/>
@@ -101,7 +101,7 @@ export function Calculator({q,change,applyAndPrice}){
   const previous=q.calculation;
   const measured=q.measurements;
   const [job,select]=useState(previous?.job||measured?.job||'Concrete');
-  const [values,edit]=useState(()=>previous?.values||({...jobs[job],...(job==='Concrete'&&measured?{'Thickness (in)':measured.thicknessIn}:{})}));
+  const [values,edit]=useState(()=>({...jobs[job],...(job==='Concrete'&&measured?{'Thickness (in)':measured.thicknessIn}:{}),...previous?.values}));
   const [length,L]=useState(previous?.length??measured?.lengthFt??null),[width,W]=useState(previous?.width??measured?.widthFt??null),[waste,extra]=useState(previous?.waste??10);
   const [bag,B]=useState(null),[yard,Y]=useState(null),[delivery,D]=useState(0);
   const [ready,R]=useState(false);

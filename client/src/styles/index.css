@@ -137,3 +137,9 @@ input[hidden]{display:none}
 .starter-save{position:sticky;top:0;background:var(--surface,white);padding:8px;z-index:2}
 @media(max-width:640px){.starter-row{grid-template-columns:minmax(0,1fr)}}
 [data-theme=dark] .starter-save{background:#102222}
+
+.price-review{padding:16px;margin:12px 0;border:1px solid var(--green);border-radius:12px}
+.price-review h3{margin:0}
+.review-item{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;border-top:1px solid var(--border);padding:10px 0;overflow-wrap:anywhere;font-size:14px}
+.intake button{margin-bottom:6px}
+.review-item .link{margin-left:12px}
