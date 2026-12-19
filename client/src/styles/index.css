@@ -63,6 +63,9 @@ article .row{margin-bottom:10px}
 .user{background:#def0e7;margin-left:22px}
 body{overflow-wrap:anywhere}
 .notice{position:sticky;top:8px;z-index:3;background:#fff2d6;border-radius:8px;padding:12px}
+.spinner{display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;
+  border:2px solid #d8c192;border-top-color:#8a5a00;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 .error,.error-text{background:#ffebe7;color:#9b2d18}
 .login-screen{min-height:100vh;min-height:100dvh;display:grid;place-items:center;background:linear-gradient(160deg,#123536 0 46%,#edf1eb 46%)}
 .login-card{width:min(410px,92%);padding:36px;box-shadow:0 22px 54px #152d3022}

@@ -94,7 +94,8 @@ export default function QuoteBuilderPage() {
       window.scrollTo(0,0);
     },'Opening…');
   }
-  const notice = (busy || error) && <div className={error?'notice error':'notice'} role="status">{busy || error}</div>;
+  const notice = (busy || error) && <div className={error?'notice error':'notice'} role="status">
+    {busy && <span className="spinner" aria-hidden="true"/>}{busy || error}</div>;
   if (!q) return <fieldset disabled={!!busy}>{notice}
     <header><div><small>Workspace</small><h1>Quotes</h1></div>
       <button onClick={()=>open(api.createQuote)}>+ New quote</button></header>
