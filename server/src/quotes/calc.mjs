@@ -30,8 +30,14 @@ function materialsTotal(materials) {
 }
 
 // "dayRate" is the rate per unit implied by payType (per day/hour/week).
-function crewMemberCost({ payType = 'daily', dayRate, hoursPerDay = 8, days }) {
-  if (payType === 'hourly') return dayRate * (hoursPerDay || 8) * days;
+export function crewHours(worker) {
+  if (worker.hoursMode === 'job') return worker.totalHours;
+  return (worker.hoursPerDay === undefined ? 8 : worker.hoursPerDay) * worker.days;
+}
+
+function crewMemberCost(worker) {
+  const {payType,dayRate,days}=worker;
+  if (payType === 'hourly') return dayRate * crewHours(worker);
   if (payType === 'weekly') return dayRate * (days / 5);
   return dayRate * days;
 }
@@ -77,6 +83,10 @@ function validateReadyToFinalize(quote) {
     for (const c of quote.crew) {
       if (c.dayRate == null || c.days == null) {
         errors.push(`Crew member "${c.name}" is missing a day rate or days.`);
+      }
+      if (c.payType === 'hourly' && (!(crewHours(c)>0) ||
+          (c.hoursMode!=='job' && c.hoursPerDay>24))) {
+        errors.push('Enter working hours for '+c.name+'.');
       }
       if (c.payType && !['daily', 'hourly', 'weekly'].includes(c.payType)) {
         errors.push(`Crew member "${c.name}" has an unknown pay type.`);

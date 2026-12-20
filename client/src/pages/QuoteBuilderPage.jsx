@@ -5,7 +5,7 @@ import {starterFor} from '../components/Starter';
 import {Comparison,ChangeNotice,PriceSheet} from '../components/PriceBook';
 import InvoiceEditor from '../components/InvoiceEditor.jsx';
 import { api } from '../api.js';
-import { computeTotals, materialLineTotal, crewMemberCost } from '../../../server/src/quotes/calc.mjs';
+import { computeTotals, materialLineTotal, crewMemberCost, crewHours, crewTotal } from '../../../server/src/quotes/calc.mjs';
 
 const money = n => n == null ? '—' : n.toLocaleString('en-US',{style:'currency',currency:'USD'});
 const shortName = name => {
@@ -166,9 +166,14 @@ export default function QuoteBuilderPage() {
 
   const locked=q.status==='finalized';
   const days=(q.baseDays||0)+(q.bufferDays||0);
-  const labor=q.crew.reduce((n,w)=>n+crewMemberCost({...w,days}),0);
+  const scheduled=q.crew.map(w=>({...w,days}));
+  const incomplete=scheduled.some(w=>w.payType==='hourly'&&w.hoursMode==='job'&&!w.totalHours);
+  const labor=incomplete?null:crewTotal(scheduled);
+  function editCrew(id,patch){
+    change({crew:q.crew.map(w=>w.id===id?{...w,...patch}:w)});
+  }
   const payUnit={daily:'day',hourly:'hr',weekly:'wk'};
-  const totals=computeTotals({...q,crew:q.crew.map(w=>({...w,days}))});
+  const totals=computeTotals({...q,crew:scheduled});
   const toReview=q.materials.filter(m=>m.priceStatus==='needs_confirmation').length;
   const missingPrices=q.materials.filter(m=>!m.unitPrice).length;
   const ready=totals.readyToFinalize.ready && q.baseDays>0 && q.bufferDays!=null && q.targetMarginPercent>0 &&
@@ -188,7 +193,7 @@ export default function QuoteBuilderPage() {
   }
   function saveWorker() {
     run(async()=>{
-      const w=await api.worker(worker);
+      const w=await api.worker({payType:'hourly',...worker});
       setSettings(await api.settings());
       setWorker({});
       change({crew:[...q.crew.filter(c=>c.id!==w.id),w]});
@@ -309,22 +314,44 @@ export default function QuoteBuilderPage() {
           <p>Use an existing name to update the saved rate and this job.</p>
           <div className="grid"><Field label="Worker name" value={worker.name} onChange={name=>setWorker({...worker,name})}/>
             <label>Pay type
-              <select value={worker.payType||'daily'} onChange={e=>setWorker({...worker,payType:e.target.value})}>
+              <select value={worker.payType||'hourly'} onChange={e=>setWorker({...worker,payType:e.target.value})}>
                 <option value="daily">Daily</option>
                 <option value="hourly">Hourly</option>
                 <option value="weekly">Weekly</option>
               </select>
             </label>
-            <Field label={'Pay ($/'+payUnit[worker.payType||'daily']+')'} type="number" value={worker.dayRate} onChange={dayRate=>setWorker({...worker,dayRate})}/>
-            {worker.payType==='hourly' && <Field label="Hours per day" type="number" value={worker.hoursPerDay??8} onChange={hoursPerDay=>setWorker({...worker,hoursPerDay})}/>}
+            <Field label={'Pay ($/'+payUnit[worker.payType||'hourly']+')'} type="number" value={worker.dayRate} onChange={dayRate=>setWorker({...worker,dayRate})}/>
+            {(worker.payType||'hourly')==='hourly' && <Field label="Hours per day" type="number" value={worker.hoursPerDay??8} onChange={hoursPerDay=>setWorker({...worker,hoursPerDay})}/>}
           </div>
           <div className="row"><button type="button" onClick={saveWorker}>Save & select</button>
             <button type="button" className="link" onClick={()=>addWorkerRef.current?.close()}>Cancel</button></div>
         </dialog>
-        <div className="grid">{q.crew.map(w=><Field key={w.id} label={w.name+' · $/'+payUnit[w.payType||'daily']+' this job'} type="number" value={w.dayRate}
-          onChange={dayRate=>change({crew:q.crew.map(c=>c.id===w.id?{...c,dayRate}:c)})}/>)}</div>
         <div className="grid">{field('baseDays','Days without delays','number')}{field('bufferDays','Extra buffer days','number')}</div>
-        <p>{+days.toFixed(3)} days per worker · {money(labor)} labor</p>
+        <p>{q.baseDays||0} work days + {q.bufferDays||0} buffer days = {+days.toFixed(3)} days · {+(days*8).toFixed(3)} hours at 8 hours/day</p>
+        {scheduled.map(w=>{
+          const hourly=w.payType==='hourly',fixed=w.hoursMode==='job';
+          const hours=crewHours(w);
+          return <div key={w.id} className="crew-line">
+            <strong>{w.name}</strong>
+            <div className="grid">
+              <label>Pay type for {w.name}<select value={w.payType||'daily'} onChange={e=>editCrew(w.id,{payType:e.target.value,hoursMode:'daily',totalHours:null})}>
+                <option value="hourly">Hourly</option><option value="daily">Daily</option><option value="weekly">Weekly</option>
+              </select></label>
+              <Field label={w.name+' · $/'+payUnit[w.payType||'daily']+' this job'} type="number" value={w.dayRate}
+                onChange={dayRate=>editCrew(w.id,{dayRate})}/>
+              {hourly&&<>
+                <label>Schedule for {w.name}<select value={w.hoursMode||'daily'} onChange={e=>editCrew(w.id,{hoursMode:e.target.value,totalHours:null,hoursPerDay:w.hoursPerDay??8})}>
+                  <option value="daily">Hours per day including buffer</option>
+                  <option value="job">Total hours for this job</option>
+                </select></label>
+                {fixed?<Field label={w.name+' total job hours'} type="number" value={w.totalHours} onChange={totalHours=>editCrew(w.id,{totalHours})}/>:
+                  <Field label={w.name+' hours per day'} type="number" value={w.hoursPerDay===undefined?8:w.hoursPerDay} onChange={hoursPerDay=>editCrew(w.id,{hoursPerDay})}/>}
+              </>}
+            </div>
+            <p>{hourly&&!hours?'Enter hours and job days':<>{hourly?(+hours.toFixed(3)+' hours'):days+' days'} · {money(crewMemberCost(w))}</>}</p>
+          </div>;
+        })}
+        <p>{incomplete?'Enter missing job hours to calculate labor':money(labor)+' labor'}</p>
         {q.bufferNote && <p>{q.bufferNote}</p>}
         {!locked && live && <button onClick={()=>ask(true)}>Suggest buffer & materials</button>}
         {!locked && !live && <p>Manual mode · Set GEMINI_API_KEY on the server for planning and chat. Saved prices work without a key.</p>}

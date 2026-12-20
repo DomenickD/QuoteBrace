@@ -66,3 +66,17 @@ test('partial slab dimensions require follow-up before the calculator runs',asyn
   });
   assert.equal(extracted.measurements,undefined);
 });
+
+test('hourly crew preserve pay units and distinguish short jobs from full shifts',async()=>{
+  const {runFullIntakeTurn}=require('../src/gemini/realClient');
+  const {extracted}=await runFullIntakeTurn({quote:createQuote('tester'),userMessage:'schedule'},{
+    async generateContent(){return {text:JSON.stringify({reply:'Review hours',crew:[
+      {name:'Sam',hourlyRate:20},{name:'Jan',hourlyRate:30,totalHours:3},
+      {name:'Helper',hourlyRate:25,hoursMode:'job'}]})};}
+  });
+  assert.equal(extracted.crew[0].payType,'hourly');
+  assert.equal(extracted.crew[1].dayRate,30);
+  assert.equal(extracted.crew[1].hoursMode,'job');
+  assert.equal(extracted.crew[1].totalHours,3);
+  assert.equal(extracted.crew[2].totalHours,undefined);
+});

@@ -195,3 +195,20 @@ describe('computeTotals', () => {
     assert.equal(totals.estimatedProfit, 333);
   });
 });
+
+test('saved quote pays full buffer shifts and fixed job hours even after roster changes',()=>{
+  const {createQuote,updateDraft}=require('../src/quotes/model');
+  const q=createQuote('tester');
+  const workers=['Lead','Jan'].map(name=>({id:name,name,payType:'daily',dayRate:200,hoursPerDay:6}));
+  const crew=workers.map(w=>({...w,payType:'hourly',hoursPerDay:8,dayRate:w.name==='Jan'?30:20}));
+  crew[1].hoursMode='job';
+  updateDraft(q,{...q,crew,baseDays:3,bufferDays:1},workers);
+  assert.equal(calc.crewHours(q.crew[0]),32);
+  assert.ok(calc.validateReadyToFinalize(q).errors.some(e=>e.includes('Jan')));
+  crew[1].totalHours=3;
+  updateDraft(q,{...q,crew},workers);
+  assert.equal(calc.crewTotal(q.crew),730);
+  updateDraft(q,{...q,bufferDays:2},workers);
+  assert.equal(calc.crewTotal(q.crew),890);
+  assert.equal(workers[1].payType,'daily');
+});

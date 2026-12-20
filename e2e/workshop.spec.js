@@ -81,6 +81,7 @@ test('preferences, receipt, shopping, actual profit, template, catalog and dupli
   await fill('Days without delays','2');
   await press('+ Add worker');
   await fill('Worker name','Reader');
+  await page.locator('dialog select').selectOption('daily');
   await fill('Pay ($/day)','100');
   await press('Save & select');
   await press('+ Add material');

@@ -55,6 +55,7 @@ test('manual entry, roster, incomplete schedule, bulk search and discard',async(
   await page.getByLabel('Scope of work').fill('Repair');
   await click('+ Add worker');
   await page.getByLabel('Worker name').fill('Bob Example');
+  await page.locator('dialog select').selectOption('daily');
   await page.getByLabel('Pay ($/day)').fill('100');
   await click('Save & select');
   await click('+ Add material');
@@ -147,4 +148,32 @@ test('theme, chat spacing, free comparisons and confirmed deletion',async({page}
   await click('Delete quote');
   await expect(page.getByLabel('Search quotes')).toBeVisible();
   await expect(page.locator('.entry').filter({hasText:name})).toHaveCount(0);
+});
+
+test('buffer adds full shifts while a helper has fixed job hours after reload',async({page})=>{
+  const click=name=>page.getByRole('button',{name,exact:true}).click();
+  await click('Hide');
+  await page.getByLabel('Customer name').fill('Labor check');
+  await page.getByLabel('Days without delays').fill('3');
+  await page.getByLabel('Extra buffer days').fill('1');
+  for(const [name,rate] of [['Lead Test','20'],['Jan Test','30']]){
+    await click('+ Add worker');
+    const modal=page.locator('dialog[open]');
+    await modal.getByLabel('Worker name').fill(name);
+    await modal.getByLabel('Pay ($/hr)').fill(rate);
+    await click('Save & select');
+  }
+  await expect(page.locator('.summary')).toContainText('$1,600.00');
+  await page.getByLabel('Schedule for Jan Test').selectOption('job');
+  await expect(page.getByText('Enter missing job hours to calculate labor')).toBeVisible();
+  await page.getByLabel('Jan Test total job hours').fill('3');
+  await expect(page.locator('.summary')).toContainText('$730.00');
+  await click('Save draft');
+  await expect(page.getByText('Draft saved')).toBeVisible();
+  await page.reload();
+  await page.locator('.entry').filter({hasText:'Labor check'}).first().click();
+  await expect(page.locator('.crew-line').first()).toContainText('32 hours · $640.00');
+  await expect(page.locator('.crew-line').last()).toContainText('3 hours · $90.00');
+  await page.getByLabel('Extra buffer days').fill('2');
+  await expect(page.locator('.summary')).toContainText('$890.00');
 });

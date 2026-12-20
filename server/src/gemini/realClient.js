@@ -72,14 +72,19 @@ async function runIntakeTurn({quote:q,userMessage,plan}, models=ai.models) {
   }
 }
 
+function workerContext({name,payType,dayRate,hoursPerDay,hoursMode,totalHours}){
+  const rate=payType==='hourly'?'hourlyRate':payType==='weekly'?'weeklyRate':'dayRate';
+  return {name,[rate]:dayRate,...(payType==='hourly'?(hoursMode==='job'?{hoursMode,totalHours}:{hoursPerDay:hoursPerDay??8}):{})};
+}
+
 async function runFullIntakeTurn({quote:q,userMessage,knownWorkers,preferences}, models=ai.models) {
   const context = {
     starterPacks:packs,calculatorLines,measurements:q.measurements,preferences, customer:q.customer, jobType:q.jobType, dimensions:q.dimensions,
     baseDays:q.baseDays, bufferDays:q.bufferDays,
-    crew:q.crew.map(({name,dayRate})=>({name,dayRate})),
+    crew:q.crew.map(workerContext),
     materials:q.materials.map(({name,specNotes,unit,quantityNeeded,packSize,wastePercent})=>
       ({name,specNotes,unit,quantityNeeded,packSize,wastePercent})),
-    knownWorkers:(knownWorkers||[]).map(({name,dayRate})=>({name,dayRate})),
+    knownWorkers:(knownWorkers||[]).map(workerContext),
   };
   try {
     const response = await generateEstimate(models,{
@@ -118,9 +123,22 @@ async function runFullIntakeTurn({quote:q,userMessage,knownWorkers,preferences},
     if (result.bufferDays != null) extracted.bufferDays = number(result.bufferDays,0,3650);
     if (result.bufferNote) extracted.bufferNote = text(result.bufferNote,2000);
     if (result.crew?.length) {
-      extracted.crew = result.crew.slice(0,30).map(({name,dayRate})=>({
-        name:text(name,100), dayRate: dayRate!=null ? number(dayRate,0.01) : null,
-      }));
+      extracted.crew = result.crew.slice(0,30).map(c=>{
+        const worker={name:text(c.name,100)};
+        const rate=c.hourlyRate??c.weeklyRate??c.dayRate;
+        if(rate!=null){
+          worker.dayRate=number(rate,0.01);
+          worker.payType=c.hourlyRate!=null?'hourly':c.weeklyRate!=null?'weekly':'daily';
+        }
+        if(c.totalHours!=null||c.hoursMode==='job'){
+          worker.hoursMode='job';
+          if(c.totalHours!=null)worker.totalHours=number(c.totalHours,0.01,7300*24);
+        }else if(c.hoursPerDay!=null||c.hoursMode==='daily'){
+          worker.hoursMode='daily';
+          worker.hoursPerDay=number(c.hoursPerDay??8,0.01,24);
+        }
+        return worker;
+      });
     }
     extracted.materials = (result.materials || []).slice(0,30).map(material);
     return {reply:text(result.reply,8000),extracted};

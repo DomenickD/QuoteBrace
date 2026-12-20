@@ -169,12 +169,23 @@ router.post('/:id/intake-chat', asyncHandler(async (req,res) => {
   if (ex.bufferNote) q.bufferNote = ex.bufferNote;
 
   for (const c of ex.crew || []) {
-    const existing = knownWorkers.find(w=>w.name.toLowerCase()===c.name.toLowerCase());
-    if (existing) {
-      if (!q.crew.some(m=>m.id===existing.id)) q.crew.push({...existing});
-    } else if (c.dayRate != null) {
-      const created = await store.saveWorker(req.user.id,c.name,c.dayRate);
-      if (!q.crew.some(m=>m.id===created.id)) q.crew.push(created);
+    let existing=knownWorkers.find(w=>w.name.toLowerCase()===c.name.toLowerCase());
+    if(!existing&&c.dayRate!=null){
+      existing=await store.saveWorker(req.user.id,c.name,c.dayRate,c.payType||'daily',8);
+      knownWorkers.push(existing);
+    }
+    if(!existing)continue;
+    let member=q.crew.find(w=>w.id===existing.id);
+    if(!member){
+      member={...existing};
+      q.crew.push(member);
+    }
+    if(c.dayRate!=null)Object.assign(member,{dayRate:c.dayRate,payType:c.payType||'daily'});
+    if(member.payType==='hourly'&&c.hoursMode==='job'){
+      member.hoursMode='job';
+      member.totalHours=c.totalHours??member.totalHours??null;
+    }else if(c.hoursMode==='daily'||member.payType!=='hourly'){
+      Object.assign(member,{hoursMode:'daily',totalHours:null,hoursPerDay:c.hoursPerDay??8});
     }
   }
 
@@ -257,10 +268,11 @@ router.patch('/:id/crew', asyncHandler(async (req, res) => {
   const { crew } = req.body || {};
   if (!Array.isArray(crew)) return res.status(400).json({ error: 'crew must be an array.' });
   const members = crew.map(c=>({name:text(c.name,100),dayRate:number(c.dayRate,0.01),days:number(c.days,0.01,7300),
-    payType:PAY_TYPES.includes(c.payType)?c.payType:'daily',hoursPerDay:number(c.hoursPerDay ?? 8,0.01,24)}));
+    payType:PAY_TYPES.includes(c.payType)?c.payType:'daily',hoursPerDay:number(c.hoursPerDay ?? 8,0.01,24),
+    totalHours:c.payType==='hourly'&&c.totalHours!=null?number(c.totalHours,0.01,7300*24):null}));
   check(members.every(c=>c.name) && new Set(members.map(c=>c.name.toLowerCase())).size===members.length);
   quote.crew = await Promise.all(members.map(async c=>
-    ({...await store.saveWorker(req.user.id,c.name,c.dayRate,c.payType,c.hoursPerDay),days:c.days})));
+    ({...await store.saveWorker(req.user.id,c.name,c.dayRate,c.payType,c.hoursPerDay),days:c.days,totalHours:c.totalHours,hoursMode:c.totalHours==null?'daily':'job'})));
   if (members.length) {
     quote.baseDays = members[0].days;
     quote.bufferDays = 0;

@@ -35,12 +35,14 @@ const INTAKE_SYSTEM_INSTRUCTION = `You are filling out a job quote form from a c
 contractor. Extract whatever the latest message reveals and return the COMPLETE current value of
 every field you know (not just what changed this turn) - the conversation context already gives you
 each field's current value, so merge new information into it rather than describing a diff.
-Match mentioned crew members against the supplied list of known workers by name (case-insensitively,
-first-name matches are fine). If a mentioned worker isn't on that list, include them only if a day
-rate was mentioned for them; otherwise leave them out and ask for their rate in your reply.
-For hourly pay, ask for hours per workday and the worker's name if missing. Never treat an hourly
-rate as a daily rate. Omit unresolved crew entries, but still fill the job, dimensions and days.
-For a named worker with explicit hours per day, convert hourly pay to a day rate and explain it.
+Use the exact known worker name when available. Return only workers added or changed in this message.
+For each named worker use hourlyRate for hourly pay, dayRate for daily pay or weeklyRate for weekly pay.
+Never convert rates. Omit rates when unchanged. For new workers ask for a missing name or pay rate.
+baseDays excludes bufferDays. Three days plus a fourth buffer day means baseDays=3 and bufferDays=1.
+Hourly workers default to 8 hours per day including buffer days. Return hoursPerDay for a daily schedule.
+If a worker helps for only a few hours across the entire job, set hoursMode to job. Give totalHours only
+if explicitly specified. If missing ask how many hours total and leave totalHours absent. For a previously
+specified total keep the same schedule unless asked to change it. Never multiply totalHours by days.
 Never invent a customer's contact details, job dimensions, schedule length, or a worker's rate -
 ask a concise follow-up question for anything essential still missing, especially dimensions and
 how many days the job will take. List only materials that still need to be added, with reasonable
@@ -66,7 +68,7 @@ const intakeSchema = {
       job:{type:'string',enum:['Concrete','Deck','Flooring','Painting','Drywall','Fencing','Roofing','Tile']},
       lengthFt:number,widthFt:number,thicknessIn:number,coats:number,baseDepthIn:number,wastePercent:number}},
     baseDays:number, bufferDays:number, bufferNote:string,
-    crew:{type:'array',items:{type:'object',required:['name'],properties:{name:string,dayRate:number}}},
+    crew:{type:'array',items:{type:'object',required:['name'],properties:{name:string,dayRate:number,hourlyRate:number,weeklyRate:number,hoursPerDay:number,totalHours:number,hoursMode:{type:'string',enum:['daily','job']}}}},
     materials:{type:'array',items:{
       type:'object', required:['name','unit','quantityNeeded','packSize','wastePercent'],
       properties:{starterId:{type:'integer'},name:string,unit:string,quantityNeeded:number,packSize:number,wastePercent:number,specNotes:string}

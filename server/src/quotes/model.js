@@ -109,8 +109,14 @@ function updateDraft(q,data,workers,catalog=[]) {
     const worker = workers.find(w=>w.id===c.id);
     check(worker && !seen.has(c.id),'Select each saved worker only once.');
     seen.add(c.id);
-    return {id:worker.id,name:worker.name,payType:worker.payType,hoursPerDay:worker.hoursPerDay,
-      dayRate:number(c.dayRate,0.01),days:q.baseDays+q.bufferDays};
+    const payType=c.payType??worker.payType??'daily';
+    check(['daily','hourly','weekly'].includes(payType),'Choose a pay type.');
+    const hoursMode=payType==='hourly'?(c.hoursMode??'daily'):'daily';
+    check(['daily','job'].includes(hoursMode),'Choose how to count hours.');
+    const hoursPerDay=number(c.hoursPerDay===undefined?(worker.hoursPerDay??8):c.hoursPerDay,0.01,24,'Enter hours per day up to 24.');
+    const totalHours=hoursMode==='job'&&c.totalHours!=null?number(c.totalHours,0.01,7300*24,'Enter positive job hours.'):null;
+    return {id:worker.id,name:worker.name,payType,hoursMode,hoursPerDay,totalHours,
+      dayRate:number(c.dayRate,0.01),days:q.baseDays==null?null:q.baseDays+q.bufferDays};
   });
   q.materials = data.materials.map(item => {
     const old = q.materials.find(m=>m.id===item.id);

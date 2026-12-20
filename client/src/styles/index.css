@@ -143,3 +143,5 @@ input[hidden]{display:none}
 .review-item{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;border-top:1px solid var(--border);padding:10px 0;overflow-wrap:anywhere;font-size:14px}
 .intake button{margin-bottom:6px}
 .review-item .link{margin-left:12px}
+
+.crew-line{border-top:1px solid var(--border);padding-top:12px;overflow-wrap:anywhere}
