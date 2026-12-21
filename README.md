@@ -28,7 +28,7 @@ Save drafts before leaving. Finalize to print the customer view. Editing a final
 
 ## Railway
 
-Deploy the repository root as one service with one replica. Use `npm run build`, `npm start` and health check /api/health. Install development dependencies during build. Set NODE_ENV=production and use Railway's PORT and HTTPS domain.
+Deploy the repository root as one service with one replica. Use `npm run build`, `node server/src/index.js` and health check /api/health. Install development dependencies during build. Set NODE_ENV=production and use Railway's PORT and HTTPS domain.
 
 Provision a Postgres database on Railway and set DATABASE_URL on this service to its connection string (a variable reference such as `${{Postgres.DATABASE_URL}}` works). Users, workers, quotes and chat history live there; tables are created automatically on first start.
 
