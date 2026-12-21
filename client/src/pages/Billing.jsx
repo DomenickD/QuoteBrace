@@ -1,10 +1,9 @@
 import React,{useEffect,useState} from 'react';
 import {request} from '../api';
-import {mailtoHref} from '../email';
+import {InvoiceReport, OverdueReminders, Reminder, money, paymentHistory, received} from '../components/InvoiceTools';
 import {InvoiceCard} from '../components/InvoiceEditor';
 import {ExportPanel,getConnection} from '../components/FreshBooks';
 
-const money=n=>Number(n).toLocaleString('en-US',{style:'currency',currency:'USD'});
 const today=()=>new Date().toISOString().slice(0,10);
 const post=(path,data={})=>request('/billing/'+path,{method:'POST',body:JSON.stringify(data)});
 const normalized=s=>s?.trim().toLowerCase()||'';
@@ -103,9 +102,6 @@ function Ledger({invoice:i,events,refresh,onCopy}){
   const [id,reset]=useState(()=>crypto.randomUUID());
   const [error,report]=useState('');
   const [busy,wait]=useState(false);
-  const [reminder,show]=useState(false);
-  const subject='Payment reminder · '+i.invoiceNumber;
-  const body=`Hi ${i.customer.name},\n\nA quick reminder that ${money(i.balance)} remains on invoice ${i.invoiceNumber} for ${i.jobType}${i.dueDate?', due '+i.dueDate:''}.\n\n${i.terms||''}\n\nThank you,\n${i.businessProfile?.businessName||''}`;
   async function act(path,data){
     wait(true);report('');
     try{await post(i.id+'/'+path,data);await refresh();if(path==='copy')onCopy();reset(crypto.randomUUID());}
@@ -135,8 +131,7 @@ function Ledger({invoice:i,events,refresh,onCopy}){
           </div>
           <button>Record payment</button>
         </form>
-        <button className="link" onClick={()=>show(!reminder)}>Draft payment reminder</button>
-        {reminder&&<><p style={{whiteSpace:'pre-line'}}>{body}</p><a href={mailtoHref({to:i.customer.email,subject,body})}>Open reminder in email</a></>}
+        <Reminder invoice={i}/>
       </>}
     </>}
     <div className="actions">
@@ -167,8 +162,8 @@ export default function Billing({view,go}){
   const {list,events}=data;
   const unpaid=list.filter(open);
   const month=today().slice(0,7);
-  const received=events.filter(e=>e.date.startsWith(month)).reduce((s,e)=>s+e.cents,0)/100+
-    list.filter(i=>i.issuedAt?.startsWith(month)).reduce((s,i)=>s+(i.deposit||0),0);
+  const payments=paymentHistory(list,events);
+  const pastDue=unpaid.filter(overdue);
   const filters={All:()=>true,Drafts:i=>i.status==='draft',Unpaid:i=>status(i)==='Unpaid',
     'Partially paid':i=>status(i)==='Partially paid',Paid:i=>status(i)==='Paid',Overdue:overdue,Void:i=>i.status==='void'};
   const visible=list.filter(filters[filter]);
@@ -178,10 +173,12 @@ export default function Billing({view,go}){
     <section>
       <div className="grid">
         <div>Outstanding · {unpaid.length}<h2>{money(sum(unpaid))}</h2></div>
-        <div>Overdue<h2>{money(sum(unpaid.filter(overdue)))}</h2></div>
-        <div>Received this month<h2>{money(received)}</h2></div>
+        <div>Overdue<h2>{money(sum(pastDue))}</h2></div>
+        <div>Received this month<h2>{received(payments.filter(payment=>payment.date.startsWith(month)))}</h2></div>
         <div>Drafts<h2>{list.filter(filters.Drafts).length}</h2></div>
       </div>
+      <OverdueReminders invoices={pastDue}/>
+      <InvoiceReport list={list} payments={payments} today={today()}/>
       <label>Invoice status<select value={filter} onChange={e=>select(e.target.value)}>
         {Object.keys(filters).map(k=><option key={k}>{k}</option>)}</select></label>
       {!visible.length&&<p>No invoices in this view.</p>}

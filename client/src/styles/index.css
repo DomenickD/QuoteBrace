@@ -152,3 +152,13 @@ input[hidden]{display:none}
 .bill .row{flex-wrap:wrap}
 .export{padding:14px;border:1px solid var(--green);border-radius:10px}
 @media(max-width:540px){.bill .grid{grid-template-columns:minmax(0,1fr)}}
+
+.invoice-tools{overflow-wrap:anywhere}
+.invoice-tools[open]{padding-bottom:16px;border-bottom:1px solid var(--border)}
+.invoice-tools summary{margin-bottom:14px}
+.report-totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px}
+.report-totals strong{display:block;font-size:20px}
+.reminder .link{text-align:left;min-height:44px;overflow-wrap:anywhere}
+.reminder-editor{padding:12px 0 18px}
+.reminder-editor textarea{font:inherit;font-size:16px;line-height:1.5}
+@media(max-width:540px){.invoice-tools .grid{grid-template-columns:minmax(0,1fr)}}
