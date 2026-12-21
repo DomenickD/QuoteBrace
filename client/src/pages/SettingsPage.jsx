@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import {FreshBooksSettings} from '../components/FreshBooks';
 import { api } from '../api.js';
 
 export default function SettingsPage() {
@@ -50,6 +51,7 @@ export default function SettingsPage() {
         <button onClick={save}>Save business profile</button>
         {saved && <p role="status">Saved.</p>}
       </section>
+      <FreshBooksSettings/>
     </fieldset>
   );
 }

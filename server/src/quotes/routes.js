@@ -89,6 +89,10 @@ router.put('/:id', asyncHandler(async (req,res) => {
   if (!q) return;
   check(q.status==='draft','Reopen the quote first.',409);
   const old=new Map(q.materials.map(m=>[m.id,m.checkedAt]));
+  if(req.body.customer?.directoryId) {
+    check((await require('../db').pool.query('SELECT id FROM customers WHERE owner=$1 AND id=$2',
+      [req.user.id,req.body.customer.directoryId])).rowCount,'Choose a saved customer.');
+  }
   updateDraft(q,req.body,await store.workers(req.user.id),await workshop.catalog(req.user.id));
   const prices=q.materials.filter(m=>m.unitPrice&&m.priceStatus==='confirmed'&&!m.starterPrice&&!m.priceId&&m.checkedAt!==old.get(m.id))
     .map(m=>workshop.price(m,q.preferredStore,m.checkedAt,'Confirmed'));
@@ -161,7 +165,13 @@ router.post('/:id/intake-chat', asyncHandler(async (req,res) => {
   const ex = result.extracted;
   if (ex.measurements) q.measurements=ex.measurements;
   else if ((ex.jobType && ex.jobType!==q.jobType)||(ex.dimensions && ex.dimensions!==q.dimensions)) delete q.measurements;
-  if (ex.customer) Object.assign(q.customer,ex.customer);
+  if (ex.customer) {
+    if(q.customer.directoryId && ['email','name'].some(k=>ex.customer[k]&&ex.customer[k]!==q.customer[k])) {
+      delete q.customer.directoryId;
+      delete q.customer.billingAddress;
+    }
+    Object.assign(q.customer,ex.customer);
+  }
   if (ex.jobType) q.jobType = ex.jobType;
   if (ex.dimensions) q.dimensions = ex.dimensions;
   if (ex.baseDays != null) q.baseDays = ex.baseDays;
@@ -329,12 +339,7 @@ function customerDocument(quote,totals) {
   };
 }
 
-// Strips invoice metadata columns, leaving just the document stored as the
-// invoices table's JSONB body (customer/scope/tax/terms/etc).
-function invoiceBody(invoice) {
-  const {id,quoteId,quoteRevision,invoiceNumber,status,totalAmount,createdAt,issuedAt,legacy,...body} = invoice;
-  return body;
-}
+const { invoiceBody } = invoices;
 
 router.post('/:id/invoices', asyncHandler(async (req,res) => {
   const q = await loadOwnedQuote(req,res);
@@ -344,9 +349,12 @@ router.post('/:id/invoices', asyncHandler(async (req,res) => {
   check(totals.readyToFinalize.ready,'Review the quote before invoicing.',409);
   check(!(q.invoices||[]).some(i=>i.finalizedAt===q.finalizedAt),'Already invoiced.',409);
   const existing = await invoices.listForQuote(req.user.id, q.id);
-  check(!existing.some(i=>i.status==='issued' && i.quoteRevision===String(q.finalizedAt)),'Already invoiced.',409);
+  check(!existing.some(i=>(i.status==='issued'||i.integration) && i.quoteRevision===String(q.finalizedAt)),'Already invoiced.',409);
   const profile = (await workshop.tools(req.user.id)).profile || {};
   const doc = customerDocument(q,totals);
+  const due = new Date();
+  due.setUTCDate(due.getUTCDate()+30);
+  doc.dueDate = due.toISOString().slice(0,10);
   const amounts = calc.allocateAmounts(q.materials.map(m=>calc.materialLineTotal(m).lineTotal), totals.preTaxQuote);
   doc.scopeSummary = doc.scopeSummary.map((line,i)=>({...line,amount:amounts[i]}));
   const body = {...doc, tax:0, paid:0, balance:totals.preTaxQuote, terms:profile.defaultTerms||'', businessProfile:profile};
@@ -393,7 +401,9 @@ router.patch('/:id/invoices/:invoiceId', asyncHandler(async (req,res) => {
   const paid = number(req.body.paid,0,total);
   check(tax===calc.round2(tax) && paid===calc.round2(paid),'Enter amounts to the nearest cent.');
   const terms = text(req.body.terms || '',500);
-  const body = {...invoiceBody(invoice), tax, paid, terms, balance:calc.round2(total-paid)};
+  const dueDate = req.body.dueDate ?? invoice.dueDate ?? '';
+  if(dueDate!=='') require('./billing').validateDate(dueDate);
+  const body = {...invoiceBody(invoice), ...(dueDate || invoice.dueDate ? {dueDate} : {}), tax, paid, terms, balance:calc.round2(total-paid)};
   res.json(await invoices.updateDraft(req.user.id, invoice.id, body, total));
 }));
 

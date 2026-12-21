@@ -14,6 +14,7 @@ process.env.NODE_ENV = 'test';
 delete process.env.GEMINI_API_KEY;
 
 require('../../e2e/database');
+const mock=require('../../e2e/freshbooks');
 const { createApp } = require('../src/app');
 const { ensureSeedUser, createUser } = require('../src/auth/users');
 const { pool, migrate } = require('../src/db');
@@ -184,4 +185,148 @@ test('business profile is sanitized, persisted and isolated per account', async 
   const workshop = require('../src/quotes/workshop');
   const theirs = await workshop.tools(other.id);
   assert.deepEqual(theirs.profile, {});
+});
+
+async function post(path,data={},expected=200) {
+  const r=await authedFetch('/api'+path,{method:'POST',body:JSON.stringify(data)});
+  const json=await r.json();
+  assert.equal(r.status,expected,JSON.stringify(json));
+  return json;
+}
+async function makeDraft(){
+  const {path,finalized}=await readyQuote();
+  const draft=await request(path+'/invoices',{version:finalized.version},'POST',201);
+  return {draft,url:path+'/invoices/'+draft.id};
+}
+
+test('payment journal preserves the invoice and prevents replays, voids and overpayments',async()=>{
+  const {draft,url}=await makeDraft();
+  const path='/billing/'+draft.id;
+  await request(url,{tax:10,paid:20,dueDate:'2020-01-01'},'PATCH');
+  const i=await request(url+'/issue',{},'POST',201);
+  const p={amount:100,id:crypto.randomUUID(),method:'Cash',date:'2020-01-01'};
+  await post(path+'/payment',p);
+  await post(path+'/payment',p,409);
+  await post(path+'/payment',{...p,id:crypto.randomUUID(),amount:0.001},400);
+  await post(path+'/payment',{...p,id:crypto.randomUUID(),amount:i.totalAmount},409);
+  await post(path+'/void',{},409);
+  const current=await request(url,{},'GET');
+  assert.equal(current.paid,120);
+  assert.equal(current.balance,Math.round((i.balance-100)*100)/100);
+  await post(path+'/payment',{...p,amount:current.balance,id:crypto.randomUUID()});
+  assert.equal((await request(url,{},'GET')).balance,0);
+  assert.equal((await pool.query('SELECT body FROM invoices WHERE id=$1',[i.id])).rows[0].body.paid,20);
+  const copy=await post(path+'/copy');
+  assert.equal(copy.paid,0);
+  await request('/'+i.quoteId+'/invoices/'+copy.id+'/issue',{},'POST',409);
+  const unpaid=await makeDraft();
+  await request(unpaid.url+'/issue',{},'POST',201);
+  await post('/billing/'+unpaid.draft.id+'/void');
+  await post('/billing/'+unpaid.draft.id+'/payment',p,409);
+});
+test('directory edits and billing events are private to each owner',async()=>{
+  await createUser('billingother','testpassword','Billing Other');
+  const c=await post('/billing/customers',{name:'A',notes:'internal'});
+  const {draft}=await makeDraft();
+  const r=await fetch(baseUrl+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json'},
+    body:JSON.stringify({username:'billingother',password:'testpassword'})});
+  const other=r.headers.get('set-cookie').split(';')[0];
+  const send=(path,data)=>authedFetch('/api/billing/'+path,{headers:{cookie:other,'content-type':'application/json'},
+    method:data?'POST':'GET',body:JSON.stringify(data)});
+  assert.deepEqual(await (await send('customers')).json(),[]);
+  assert.equal((await send('customers',c)).status,404);
+  assert.equal((await send(draft.id+'/copy',{})).status,404);
+  assert.equal((await send(draft.id+'/receipt/deposit')).status,404);
+});
+
+const fb='/integrations/freshbooks';
+async function authorize(){
+  const start=await authedFetch('/api'+fb+'/connect',{redirect:'manual'});
+  const state=new URL(start.headers.get('location')).searchParams.get('state');
+  const callback=s=>authedFetch('/api'+fb+'/callback?code=test&state='+s,{redirect:'manual'});
+  assert.equal((await callback('wrong')).status,403);
+  assert.equal((await callback(state)).headers.get('location'),'/?freshbooks=connected');
+  assert.equal((await callback(state)).status,403);
+  const status=await (await authedFetch('/api'+fb+'/status')).json();
+  assert.equal(status.businesses.length,2);
+  assert.equal(JSON.stringify(status).includes('fake-'),false);
+  assert.equal((await pool.query('SELECT tokens FROM freshbooks_connections',[])).rows[0].tokens.includes('fake-'),false);
+  await post(fb+'/business',{account:'other'},400);
+  await post(fb+'/business',{account:'B2',preferred:true});
+}
+
+test('FreshBooks OAuth, rotation, client confirmation, draft lock and timeout recovery',async()=>{
+  await authorize();
+  const {draft,url}=await makeDraft();
+  const path=fb+'/'+draft.id;
+  const account='B2';
+  mock.mode='expired';
+  await post(path+'/matches',{account},502);
+  mock.mode='limit';
+  await post(path+'/matches',{account},429);
+  mock.mode='';
+  const review=await post(path+'/matches',{account});
+  assert.deepEqual(review.clients,[]);
+  const data={account,...review,create:true};
+  await post(path+'/export',{...data,create:false},400);
+  mock.mode='timeout';
+  await post(path+'/export',data,502);
+  await post(path+'/export',data,409);
+  await request(url+'/issue',{},'POST',409);
+  await request(url,{},'DELETE',409);
+  mock.mode='';
+  const reconciled=await post(path+'/reconcile',{account});
+  assert.equal(reconciled.status,'exported');
+  assert.equal(mock.calls.filter(c=>c.data?.invoice).length,1);
+  assert.equal(mock.calls.filter(c=>c.data?.grant_type==='refresh_token').length,2);
+  assert.ok(mock.calls.some(c=>c.path.includes('/account/B2/')));
+  assert.doesNotMatch(JSON.stringify(mock.created),/Sam|dayRate|action_email|margin/);
+  mock.clients.push({...mock.clients[0],id:99});
+  const other=await makeDraft();
+  const next=fb+'/'+other.draft.id;
+  const match=await post(next+'/matches',{account});
+  assert.equal(match.clients.length,2);
+  assert.equal(match.clients[0].saved,true);
+  mock.mode='mismatch';
+  assert.equal((await post(next+'/export',{...match,account,client:'42'})).status,'review');
+  await post(next+'/export',{...match,account,client:'42'},409);
+  const taxed=await makeDraft();
+  await request(taxed.url,{tax:1,paid:0},'PATCH');
+  await post(fb+'/'+taxed.draft.id+'/matches',{account},400);
+  await post(fb+'/disconnect');
+  await post(next+'/reconcile',{account},409);
+});
+
+test('simultaneous payments cannot exceed the amount still due',async()=>{
+  const {draft,url}=await makeDraft();
+  await request(url+'/issue',{},'POST',201);
+  const pay=()=>fetch(baseUrl+'/api/billing/'+draft.id+'/payment',{method:'POST',
+    headers:{cookie,'content-type':'application/json'},
+    body:JSON.stringify({id:crypto.randomUUID(),amount:draft.totalAmount,method:'Check',date:'2020-01-01'})});
+  const results=await Promise.all([pay(),pay()]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+  assert.equal((await request(url,{},'GET')).balance,0);
+  const payments=await pool.query('SELECT id FROM invoice_payments WHERE invoice=$1',[draft.id]);
+  assert.equal(payments.rows.length,1);
+});
+
+test('FreshBooks disabled leaves local billing available and makes no provider calls',async()=>{
+  const before=mock.calls.length;
+  const modulePath=require.resolve('../src/freshbooks');
+  const original=require.cache[modulePath];
+  delete require.cache[modulePath];
+  process.env.FRESHBOOKS_ENABLED='false';
+  const local=createApp().listen(0);
+  try {
+    await new Promise(resolve=>local.once('listening',resolve));
+    const get=path=>fetch('http://127.0.0.1:'+local.address().port+'/api'+path,{headers:{cookie},redirect:'manual'});
+    assert.equal((await (await get(fb+'/status')).json()).enabled,false);
+    assert.equal((await get(fb+'/connect')).status,503);
+    assert.equal((await get('/billing')).status,200);
+    assert.equal(mock.calls.length,before);
+  } finally {
+    process.env.FRESHBOOKS_ENABLED='true';
+    require.cache[modulePath]=original;
+    await new Promise(resolve=>local.close(resolve));
+  }
 });

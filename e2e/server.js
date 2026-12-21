@@ -3,6 +3,7 @@ Object.assign(process.env,{NODE_ENV:'test',SEED_USERNAME:'tester',SEED_PASSWORD:
   SESSION_SECRET:require('crypto').randomUUID(),DATA_DIR:'test-results/session',GEMINI_API_KEY:'mock'});
 delete process.env.DATABASE_URL;
 require('./database');
+require('./freshbooks');
 const gemini=require('../server/src/gemini/client');
 const {blankMaterial}=require('../server/src/quotes/model');
 gemini.photo=async kind=>kind==='receipt'?{store:'Home Depot',date:new Date().toISOString().slice(0,10),tax:3,
@@ -26,6 +27,7 @@ gemini.runIntakeTurn=async()=>({reply:'Allow for weather',suggestion:{bufferDays
     await require('../server/src/auth/users').createUser('autofill'+browser,process.env.SEED_PASSWORD,'Autofill');
     await require('../server/src/auth/users').createUser('starter'+browser,process.env.SEED_PASSWORD,'Empty price book');
     await require('../server/src/auth/users').createUser('settings'+browser,process.env.SEED_PASSWORD,'Settings Test');
+    await require('../server/src/auth/users').createUser('billing'+browser,process.env.SEED_PASSWORD,'Billing');
     const user=await require('../server/src/auth/users').createUser('tester'+browser,process.env.SEED_PASSWORD,'Example');
     await require('../server/src/quotes/workshop').recordPrices(user.id,['Forms','Tile','Trim'].map(name=>({
       name,store:'Home Depot',unit:'each',packSize:1,unitPrice:75

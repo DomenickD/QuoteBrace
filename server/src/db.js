@@ -43,6 +43,31 @@ async function migrate() {
       "totalAmount" DOUBLE PRECISION, "createdAt" TEXT, "issuedAt" TEXT,
       body JSONB NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS customers (
+      id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id), body JSONB NOT NULL,
+      updated TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE INDEX IF NOT EXISTS customers_owner ON customers(owner);
+    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS posted BIGINT NOT NULL DEFAULT 0;
+    ALTER TABLE invoices ADD COLUMN IF NOT EXISTS export JSONB;
+    CREATE UNIQUE INDEX IF NOT EXISTS invoice_authority ON invoices(owner,"quoteId","quoteRevision")
+      WHERE status='issued' OR export IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS invoice_payments (
+      owner TEXT REFERENCES users(id), invoice TEXT REFERENCES invoices(id), id TEXT,
+      cents BIGINT NOT NULL CHECK(cents>0), method TEXT, date TEXT, reference TEXT, notes TEXT,
+      created TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(owner,invoice,id)
+    );
+    CREATE TABLE IF NOT EXISTS freshbooks_oauth (
+      session TEXT PRIMARY KEY, owner TEXT REFERENCES users(id), state TEXT, expires TIMESTAMPTZ
+    );
+    CREATE TABLE IF NOT EXISTS freshbooks_connections (
+      owner TEXT PRIMARY KEY REFERENCES users(id), tokens TEXT, businesses JSONB, account TEXT,
+      preferred BOOLEAN NOT NULL DEFAULT false, refreshing TEXT, started TIMESTAMPTZ
+    );
+    CREATE TABLE IF NOT EXISTS freshbooks_clients (
+      owner TEXT REFERENCES users(id), account TEXT, customer TEXT, client TEXT NOT NULL,
+      PRIMARY KEY(owner,account,customer)
+    );
     CREATE INDEX IF NOT EXISTS invoices_owner_quote ON invoices(owner,"quoteId");
     CREATE UNIQUE INDEX IF NOT EXISTS invoices_owner_number ON invoices(owner,"invoiceNumber") WHERE "invoiceNumber" IS NOT NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS invoices_one_issued_per_revision ON invoices(owner,"quoteId","quoteRevision") WHERE status='issued';

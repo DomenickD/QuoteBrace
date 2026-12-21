@@ -17,7 +17,7 @@ const sessionMiddleware = session({
   saveUninitialized: false,
   cookie: {
     httpOnly: true,
-    sameSite: 'strict',
+    sameSite: process.env.FRESHBOOKS_ENABLED==='true' ? 'lax' : 'strict',
     secure: IS_PRODUCTION,
     maxAge: 12 * 60 * 60 * 1000,
   },

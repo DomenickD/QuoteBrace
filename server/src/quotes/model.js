@@ -85,7 +85,11 @@ function assumptions(q,data) {
 
 function updateDraft(q,data,workers,catalog=[]) {
   check(data?.version === q.version,'Quote changed elsewhere. Reopen it before editing.',409);
-  for (const key of Object.keys(q.customer)) q.customer[key] = text(data.customer?.[key]);
+  for (const key of ['name','phone','email','address']) q.customer[key] = text(data.customer?.[key]);
+  for(const key of ['directoryId','billingAddress']) {
+    if(data.customer?.[key]) q.customer[key]=text(data.customer[key]);
+    else delete q.customer[key];
+  }
   check(!q.customer.email || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(q.customer.email), 'Check the contact email.');
   if(q.jobType!==data.jobType||q.dimensions!==data.dimensions) delete q.measurements;
   if (data.calculation) {

@@ -1,8 +1,17 @@
 const { pool } = require('../db');
 const { randomUUID } = require('node:crypto');
 
+// Strips invoice metadata columns, leaving just the document stored as the
+// invoices table's JSONB body (customer/scope/tax/terms/etc).
+function invoiceBody(invoice) {
+  const {id,quoteId,quoteRevision,invoiceNumber,status,totalAmount,createdAt,issuedAt,legacy,integration,...body} = invoice;
+  return body;
+}
+
 function fromRow(row) {
-  return { ...row.body, id: row.id, quoteId: row.quoteId, quoteRevision: row.quoteRevision,
+  const paid = (Math.round((row.body.paid || 0)*100)+Number(row.posted || 0))/100;
+  const balance = row.status==='void' ? 0 : Math.round((row.totalAmount-paid)*100)/100;
+  return { ...row.body, paid, balance, integration:row.export, id: row.id, quoteId: row.quoteId, quoteRevision: row.quoteRevision,
     invoiceNumber: row.invoiceNumber, status: row.status, totalAmount: row.totalAmount,
     createdAt: row.createdAt, issuedAt: row.issuedAt };
 }
@@ -30,14 +39,14 @@ async function createDraft(owner, quoteId, quoteRevision, body, totalAmount) {
 
 async function updateDraft(owner, id, body, totalAmount) {
   const { rows } = await pool.query(
-    `UPDATE invoices SET body=$3,"totalAmount"=$4 WHERE owner=$1 AND id=$2 AND status='draft' RETURNING *`,
+    `UPDATE invoices SET body=$3,"totalAmount"=$4 WHERE owner=$1 AND id=$2 AND status='draft' AND export IS NULL RETURNING *`,
     [owner, id, JSON.stringify(body), totalAmount]);
   if (!rows[0]) throw Object.assign(new Error(), { status: 409, publicMessage: 'Draft invoice not found or already issued.' });
   return fromRow(rows[0]);
 }
 
 async function removeDraft(owner, id) {
-  const result = await pool.query(`DELETE FROM invoices WHERE owner=$1 AND id=$2 AND status='draft'`, [owner, id]);
+  const result = await pool.query(`DELETE FROM invoices WHERE owner=$1 AND id=$2 AND status='draft' AND export IS NULL`, [owner, id]);
   if (!result.rowCount) throw Object.assign(new Error(), { status: 409, publicMessage: 'Draft invoice not found or already issued.' });
 }
 
@@ -52,7 +61,7 @@ async function issue(owner, id, body, totalAmount) {
   const issuedAt = new Date().toISOString();
   const { rows } = await pool.query(
     `WITH draft AS (
-      SELECT id FROM invoices WHERE owner=$1 AND id=$2 AND status='draft'
+      SELECT id FROM invoices WHERE owner=$1 AND id=$2 AND status='draft' AND export IS NULL AND body=$5::jsonb FOR UPDATE
     ), seq AS (
       INSERT INTO invoice_sequences(owner,prefix,"nextNumber")
       SELECT $1,$3,2 FROM draft
@@ -67,4 +76,4 @@ async function issue(owner, id, body, totalAmount) {
   return fromRow(rows[0]);
 }
 
-module.exports = { listForQuote, get, createDraft, updateDraft, removeDraft, issue };
+module.exports = { invoiceBody, fromRow, listForQuote, get, createDraft, updateDraft, removeDraft, issue };

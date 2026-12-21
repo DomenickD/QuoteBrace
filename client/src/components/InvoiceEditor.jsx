@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import {getConnection} from './FreshBooks';
 import { api } from '../api.js';
 import { buildInvoiceEmail, mailtoHref, sharePdf, buildEmlBlob } from '../email.js';
 
@@ -14,12 +15,19 @@ async function fetchPdfBytes(quoteId, invoiceId) {
 // Each card runs its own saves locally rather than through the page-wide
 // busy/disable mechanism. Autosaving one field on blur must never disable (and
 // so discard mid-type input in) a sibling field the user tabs into next.
-function InvoiceCard({ quoteId, invoice, refresh }) {
+export function InvoiceCard({ quoteId, invoice, refresh, dashboard=false, preferred=false }) {
   const [draft, setDraft] = useState(invoice);
   useEffect(() => setDraft(invoice), [invoice]);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
-  const canEdit = draft.status === 'draft' && !draft.legacy;
+  const pending=React.useRef(Promise.resolve());
+  const canEdit = draft.status === 'draft' && !draft.legacy && !invoice.integration;
+  function persist(value) {
+    const {tax,paid,terms,dueDate}=value;
+    const task=pending.current.then(()=>api.updateInvoiceDraft(quoteId,invoice.id,{tax,paid,terms,dueDate}));
+    pending.current=task.catch(()=>{});
+    return task;
+  }
   const filename = (draft.invoiceNumber || 'draft-invoice').replace(/[^a-zA-Z0-9.-]/g, '_') + '.pdf';
   const email = buildInvoiceEmail({ businessProfile: draft.businessProfile, invoice: draft });
 
@@ -35,18 +43,18 @@ function InvoiceCard({ quoteId, invoice, refresh }) {
     const merged = { ...draft, ...patch };
     setDraft(merged);
     act(async () => {
-      const updated = await api.updateInvoiceDraft(quoteId, invoice.id, { tax: merged.tax, paid: merged.paid, terms: merged.terms });
-      setDraft(prev => ({ ...prev, balance: updated.balance }));
+      const updated = await persist(merged);
+      setDraft(prev => ({ ...prev, balance: updated.balance, totalAmount:updated.totalAmount }));
     });
   }
 
   function issue() {
-    if (!window.confirm('Issue this invoice? It gets a permanent invoice number and can no longer be edited.')) return;
+    if (!window.confirm((preferred?'FreshBooks is preferred. Issue here instead? ':'')+'Issue this invoice? It gets a permanent invoice number and can no longer be edited.')) return;
     act(async () => {
       // Flush whatever is in the fields right now first - a blur-triggered save
       // from a moment ago may still be in flight, and issuing must never use a
       // stale tax/paid/terms snapshot from the database.
-      await api.updateInvoiceDraft(quoteId, invoice.id, { tax: draft.tax, paid: draft.paid, terms: draft.terms });
+      await persist(draft);
       await api.issueInvoice(quoteId, invoice.id);
       await refresh();
     });
@@ -91,30 +99,42 @@ function InvoiceCard({ quoteId, invoice, refresh }) {
       <label>Already paid ($)<input type="number" min="0" step="0.01" value={draft.paid ?? 0} disabled={!canEdit}
         onChange={e => setDraft({ ...draft, paid: Number(e.target.value) })} onBlur={() => canEdit && save({ paid: draft.paid })} /></label>
     </div>
+    <label>Due date<input type="date" value={draft.dueDate||''} disabled={!canEdit}
+      onChange={e=>setDraft({...draft,dueDate:e.target.value})} onBlur={()=>canEdit&&save({dueDate:draft.dueDate})}/></label>
     <label>Payment terms and contact details<textarea maxLength={500} value={draft.terms || ''} disabled={!canEdit}
       onChange={e => setDraft({ ...draft, terms: e.target.value })} onBlur={() => canEdit && save({ terms: draft.terms })} /></label>
+    {invoice.integration&&!dashboard&&<p>FreshBooks · {invoice.integration.status} · See Invoices for details.</p>}
+    {canEdit&&preferred&&<p>FreshBooks preferred. Export from Invoices before issuing here.</p>}
     <h2>Balance due {money(draft.balance)}</h2>
     <div className="actions">
-      {canEdit && <button onClick={issue}>Issue invoice</button>}
+      {canEdit&&dashboard&&<button onClick={()=>act(async()=>{await persist(draft);await refresh();})}>Save draft changes</button>}
+      {canEdit && <button className={preferred?'secondary':''} onClick={issue}>Issue invoice</button>}
       {canEdit && <button type="button" className="link danger" onClick={remove}>Delete draft</button>}
       <a className="secondary" href={pdfUrl(quoteId, invoice.id)} download={filename}>Download PDF</a>
       <a className="secondary" href={pdfUrl(quoteId, invoice.id)} target="_blank" rel="noreferrer">Print</a>
+      {draft.status!=='void'&&<>
       <a className="secondary" href={mailtoHref({ to: draft.customer?.email, subject: email.subject, body: email.body })}>Open email draft</a>
       <button type="button" className="secondary" onClick={downloadEml}>Download .eml</button>
-      <button type="button" className="secondary" onClick={share}>Share invoice</button>
+      <button type="button" className="secondary" onClick={share}>Share invoice</button></>}
     </div>
-    <p>Mailto links can't carry an attachment - remember to attach {filename}, or use Download .eml / Share invoice instead.</p>
+    {draft.status!=='void'&&<p>Mailto links can't carry an attachment - remember to attach {filename}, or use Download .eml / Share invoice instead.</p>}
     {status && <p role="status">{status}</p>}
   </article>;
 }
 
-export default function InvoiceEditor({ quoteId, version, run }) {
+export default function InvoiceEditor({ quoteId, version, revision, run }) {
+  const [preferred,prefer]=useState(false);
   const [list, setList] = useState(null);
 
   async function load() { setList(await api.listInvoices(quoteId)); }
-  useEffect(() => { run(load); }, [quoteId]);
+  useEffect(() => {
+    run(async()=>{
+      await load();
+      getConnection().then(c=>prefer(c.preferred)).catch(()=>{});
+    });
+  }, [quoteId]);
 
-  const open = (list || []).find(i => i.status === 'draft');
+  const open = (list || []).find(i => i.quoteRevision===revision && i.status!=='void');
 
   function createDraft() {
     run(async () => { await api.createInvoiceDraft(quoteId, version); await load(); });
@@ -125,6 +145,6 @@ export default function InvoiceEditor({ quoteId, version, run }) {
     <h2>Invoices</h2>
     {!open && <button onClick={createDraft}>Create invoice draft</button>}
     {!list.length && <p>No invoices yet.</p>}
-    {list.map(i => <InvoiceCard key={i.id} quoteId={quoteId} invoice={i} refresh={load} />)}
+    {list.map(i => <InvoiceCard key={i.id} quoteId={quoteId} invoice={i} preferred={preferred} refresh={load} />)}
   </section>;
 }

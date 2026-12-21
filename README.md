@@ -37,7 +37,11 @@ Attach a [persistent volume](https://docs.railway.com/volumes) at /data and set 
 Set a fresh random SESSION_SECRET and the Gemini variables in Railway. Seed the owner with a unique password of at least 15 characters and at most 72 UTF-8 bytes. Remove both seed variables after verifying sign-in. There is no public registration. Production cookies require HTTPS.
 ## Invoices and checks
 
-On a finalized quote, select Create invoice. Enter the issuer, tax amount, payments already received and terms. Issue invoice saves a numbered snapshot in the quote. Print / PDF opens browser printing. Reopening and finalizing another revision allows a new invoice and retains earlier copies. Payments are entered manually.
+Set your business profile in Settings. Save contacts from a quote or under Customers. Choose a saved contact on each quote to link history and balances. Editing the directory leaves historical documents intact. Use Billing address when the job site differs.
+
+On a finalized quote choose Create invoice draft. Review the due date, tax, terms and any payment already collected. The default due date is 30 days from draft creation. Issue invoice assigns a permanent number. Invoices shows outstanding and overdue balances, receipts this month, and drafts. Expand a row to download a PDF, open an email draft, record payments, download payment receipts, or draft a reminder. Check amounts before posting. Only unpaid invoices can be voided. A copy starts without payments and cannot be issued while another invoice for the same finalized revision is active. For new work, create a new quote or finalize a new revision.
+
+For optional FreshBooks draft export see [Setup and operating limits](HANDOFF.md#freshbooks-setup). Connect in Settings, select your business, then open a saved draft in Invoices and choose Export to FreshBooks. Confirm the client and review the amounts. Send only after reviewing the resulting draft in FreshBooks.
 
 Use Node 24 and Chrome. Run npm test for isolated server tests and npm run test:e2e for desktop and mobile Chrome workflows. Both use in-memory Postgres (PGlite) and simulated AI responses. The optional node scripts/check-gemini.js uses the configured live key with synthetic data and may incur usage. Autofill sends customer fields, conversation, worker names and rates to Gemini. After intake, new materials are matched against saved prices locally. No additional Gemini calls are made to compare prices.
 

@@ -3,6 +3,7 @@ import {LibraryTools,Calculator,Basket,PricePicker} from '../components/Estimato
 import {JobPanel,Capture} from '../components/FieldTools.jsx';
 import {starterFor} from '../components/Starter';
 import {Comparison,ChangeNotice,PriceSheet} from '../components/PriceBook';
+import {CustomerPicker} from './Billing';
 import InvoiceEditor from '../components/InvoiceEditor.jsx';
 import { api } from '../api.js';
 import { computeTotals, materialLineTotal, crewMemberCost, crewHours, crewTotal } from '../../../server/src/quotes/calc.mjs';
@@ -87,7 +88,7 @@ function Material({m,settings,area,update,remove,showPrices,run,refresh,locked})
   </article>;
 }
 
-export default function QuoteBuilderPage() {
+export default function QuoteBuilderPage({initial,dirtyRef}) {
   const [showPrices,show]=useState(0);
   const [list,setList]=useState([]);
   const [q,setQ]=useState(null);
@@ -128,7 +129,8 @@ export default function QuoteBuilderPage() {
     document.addEventListener('visibilitychange',tick);
     return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',tick);};
   },[]);
-  useEffect(()=>{run(library,'Loading…');},[]);
+  useEffect(()=>{if(initial)open(()=>api.getQuote(initial));else run(library,'Loading…');},[]);
+  useEffect(()=>{dirtyRef.current=dirty;},[dirty]);
   useEffect(()=>{
     if(!dirty) return;
     const warn=e=>{e.preventDefault();e.returnValue=true;};
@@ -272,7 +274,7 @@ export default function QuoteBuilderPage() {
       </div>
     </header>
     {locked&&<JobPanel key={q.id} {...{q,run,saved,totals,live,refresh}}/>}
-    {locked&&<InvoiceEditor key={'inv_'+q.id} quoteId={q.id} version={q.version} run={run}/>}
+    {locked&&<InvoiceEditor key={'inv_'+q.id} quoteId={q.id} version={q.version} revision={q.finalizedAt} run={run}/>}
     {!locked && live && <section className="intake">
       <div className="row"><div><small>Gemini</small><h2>✦ Fill out with Gemini</h2></div>
         <button className="link" onClick={()=>setIntakeOpen(o=>!o)}>{intakeOpen?'Hide':'Talk to Gemini'}</button></div>
@@ -296,8 +298,10 @@ export default function QuoteBuilderPage() {
     <div className="layout">
     <fieldset disabled={locked}>
       <section><small>01 / Intake</small><h2>Customer & job</h2>
-        <div className="grid">{[['name','Customer name'],['address','Job address'],['phone','Phone','tel'],['email','Email','email']].map(([k,label,type])=>
-          <Field key={k} {...{label,type}} value={q.customer[k]} onChange={value=>change({customer:{...q.customer,[k]:value}})}/>)}</div>
+        {!locked&&<CustomerPicker customer={q.customer} choose={customer=>change({customer})}/>}
+        <div className="grid">{[['name','Customer name'],['billingAddress','Billing address (if different)'],['address','Job address'],['phone','Phone','tel'],['email','Email','email']].map(([k,label,type])=>
+          <Field key={k} {...{label,type}} value={q.customer[k]||''} onChange={value=>change({customer:{...q.customer,[k]:value,
+            ...(['name','email'].includes(k)?{directoryId:''}:{})}})}/>)}</div>
         <label>Scope of work<textarea value={q.jobType} placeholder="What needs to be done?" onChange={e=>change({jobType:e.target.value})}/></label>
         <div className="grid">{field('dimensions','Dimensions (optional)')}{field('preferredStore','Store area / ZIP (optional)')}</div>
       </section>

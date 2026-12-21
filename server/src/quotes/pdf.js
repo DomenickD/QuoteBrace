@@ -17,8 +17,10 @@ function drawHeader(doc, invoice) {
   if (profile.address) doc.text(profile.address);
   if (profile.phone) doc.text(profile.phone);
   if (profile.email) doc.text(profile.email);
-  doc.fontSize(20).fillColor('#000').text(invoice.invoiceNumber ? 'INVOICE' : 'DRAFT INVOICE', 350, 50, { align: 'right', width: 200 });
+  doc.fontSize(20).fillColor('#000').text(invoice.status==='void' ? 'VOID' : invoice.invoiceNumber ? 'INVOICE' : 'DRAFT INVOICE', 350, 50, { align: 'right', width: 200 });
   doc.fontSize(10).text(invoice.invoiceNumber || 'Not yet issued', { align: 'right', width: 200 });
+  if(invoice.issuedAt) doc.text('Issued '+invoice.issuedAt.slice(0,10),{align:'right',width:200});
+  if(invoice.dueDate) doc.text('Due '+invoice.dueDate,{align:'right',width:200});
   doc.y = 140;
 }
 
@@ -37,7 +39,8 @@ function renderInvoicePdf(invoice) {
 
   doc.fontSize(9).fillColor('#444').text('Bill to', 50, doc.y);
   doc.fontSize(12).fillColor('#000').text(invoice.customer?.name || '');
-  doc.fontSize(10).fillColor('#000').text(invoice.customer?.address || '');
+  doc.fontSize(10).fillColor('#000').text(invoice.customer?.billingAddress || invoice.customer?.address || '');
+  if(invoice.customer?.billingAddress && invoice.customer.address) doc.text('Job site: '+invoice.customer.address);
   const contact = [invoice.customer?.email, invoice.customer?.phone].filter(Boolean).join(' · ');
   if (contact) doc.text(contact);
 
@@ -82,7 +85,7 @@ function renderInvoicePdf(invoice) {
   const range = doc.bufferedPageRange();
   for (let i = range.start; i < range.start + range.count; i++) {
     doc.switchToPage(i);
-    doc.fontSize(8).fillColor('#888').text(`Page ${i + 1} of ${range.count}`, 50, 760, { width: 490, align: 'center' });
+    doc.fontSize(8).fillColor('#888').text(`Page ${i + 1} of ${range.count}`, 50, 728, { width: 490, align: 'center' });
   }
 
   doc.end();

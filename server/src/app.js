@@ -25,6 +25,8 @@ function createApp() {
   app.use(sessionMiddleware);
 
   app.use('/api/auth', authRoutes);
+  app.use('/api/billing', requireAuth, require('./quotes/billing').router);
+  app.use('/api/integrations/freshbooks', requireAuth, require('./freshbooks'));
   app.use('/api/quotes', requireAuth, quotesRoutes);
 
   app.get('/api/health', (req, res) => res.json({ ok: true }));
@@ -46,6 +48,7 @@ function createApp() {
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {
     // eslint-disable-next-line no-console
+    if (err.code==='23505' && err.constraint?.startsWith('invoice')) return res.status(409).json({error:'Already recorded, issued or exported. Refresh invoices.'});
     if (err.publicMessage) return res.status(err.status || 400).json({error:err.publicMessage});
     if (err.type === 'entity.parse.failed') return res.status(400).json({error:'Invalid JSON.'});
     console.error(err.name, err.code);
