@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import {GmailDraft} from './Gmail';
 import {getConnection} from './FreshBooks';
 import { api } from '../api.js';
 import { buildInvoiceEmail, mailtoHref, sharePdf, buildEmlBlob } from '../email.js';
@@ -118,6 +119,7 @@ export function InvoiceCard({ quoteId, invoice, refresh, dashboard=false, prefer
       <button type="button" className="secondary" onClick={share}>Share invoice</button></>}
     </div>
     {draft.status!=='void'&&<p>Mailto links can't carry an attachment - remember to attach {filename}, or use Download .eml / Share invoice instead.</p>}
+    <GmailDraft quoteId={quoteId} invoice={draft} email={email} filename={filename}/>
     {status && <p role="status">{status}</p>}
   </article>;
 }

@@ -57,6 +57,14 @@ async function migrate() {
       cents BIGINT NOT NULL CHECK(cents>0), method TEXT, date TEXT, reference TEXT, notes TEXT,
       created TIMESTAMPTZ NOT NULL DEFAULT now(), PRIMARY KEY(owner,invoice,id)
     );
+    CREATE TABLE IF NOT EXISTS gmail_oauth (
+      session TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      state TEXT NOT NULL, verifier TEXT NOT NULL, expires TIMESTAMPTZ NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS gmail_connections (
+      owner TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      email TEXT NOT NULL, token TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS freshbooks_oauth (
       session TEXT PRIMARY KEY, owner TEXT REFERENCES users(id), state TEXT, expires TIMESTAMPTZ
     );

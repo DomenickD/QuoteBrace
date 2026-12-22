@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import {GmailSettings} from '../components/Gmail';
 import {FreshBooksSettings} from '../components/FreshBooks';
 import InvoiceThemePreview from '../components/InvoiceThemePreview';
 import { api } from '../api.js';
@@ -54,6 +55,7 @@ export default function SettingsPage() {
         <button onClick={save}>Save business profile</button>
         {saved && <p role="status">Saved.</p>}
       </section>
+      <GmailSettings/>
       <FreshBooksSettings/>
     </fieldset>
   );

@@ -442,13 +442,29 @@ router.delete('/:id/invoices/:invoiceId', asyncHandler(async (req,res) => {
   res.json({ ok: true });
 }));
 
-router.get('/:id/invoices/:invoiceId/pdf', asyncHandler(async (req,res) => {
+async function loadInvoiceDocument(req,res) {
   const q = await loadOwnedQuote(req,res);
   if (!q) return;
   let invoice = await invoices.get(req.user.id, req.params.invoiceId);
   if (invoice && invoice.quoteId!==q.id) invoice = null;
   if (!invoice) invoice = legacyInvoicesFor(q).find(i=>i.id===req.params.invoiceId) || null;
-  if (!invoice) return res.status(404).json({ error: 'Invoice not found.' });
+  if (!invoice) {
+    res.status(404).json({error:'Invoice not found.'});
+    return;
+  }
+  return invoice;
+}
+
+router.post('/:id/invoices/:invoiceId/gmail-draft', asyncHandler(async (req,res) => {
+  const invoice = await loadInvoiceDocument(req,res);
+  if (!invoice) return;
+  const gmail = require('../gmail');
+  res.status(201).json(await gmail.createDraft(req.user.id, invoice, req.body));
+}));
+
+router.get('/:id/invoices/:invoiceId/pdf', asyncHandler(async (req,res) => {
+  const invoice = await loadInvoiceDocument(req,res);
+  if (!invoice) return;
   const filename = (invoice.invoiceNumber || 'draft-invoice').replace(/[^a-zA-Z0-9.-]/g,'_') + '.pdf';
   res.set({
     'Content-Type': 'application/pdf',

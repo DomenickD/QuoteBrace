@@ -3,11 +3,12 @@ import { AuthProvider, useAuth } from './context/AuthContext.jsx';
 import LoginForm from './components/LoginForm.jsx';
 import QuoteBuilderPage from './pages/QuoteBuilderPage.jsx';
 import Billing from './pages/Billing';
+import {GmailProvider} from './components/Gmail';
 import SettingsPage from './pages/SettingsPage.jsx';
 
 function AppShell() {
   const { user, checking, logout } = useAuth();
-  const [view, setView] = React.useState(new URLSearchParams(location.search).has('freshbooks')?'settings':'quotes');
+  const [view, setView] = React.useState(['freshbooks','gmail'].some(key=>new URLSearchParams(location.search).has(key))?'settings':'quotes');
   const [quote,setQuote]=React.useState(null);
   const dirty=React.useRef(false);
   function go(next,id=null){
@@ -36,9 +37,9 @@ function AppShell() {
         <button type="button" aria-pressed={dark} onClick={()=>setDark(!dark)}>Dark mode</button>
         <button type="button" onClick={logout}>Sign out</button>
       </nav>
-      <main>
+      <GmailProvider key={user.id}><main>
         {view==='settings' ? <SettingsPage /> : view==='quotes'? <QuoteBuilderPage initial={quote} dirtyRef={dirty}/> : <Billing key={view} view={view} go={go}/>}
-      </main>
+      </main></GmailProvider>
     </div>
   );
 }

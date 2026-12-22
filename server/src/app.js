@@ -26,6 +26,7 @@ function createApp() {
 
   app.use('/api/auth', authRoutes);
   app.use('/api/billing', requireAuth, require('./quotes/billing').router);
+  app.use('/api/integrations/gmail', requireAuth, require('./gmail').router);
   app.use('/api/integrations/freshbooks', requireAuth, require('./freshbooks'));
   app.use('/api/quotes', requireAuth, quotesRoutes);
 

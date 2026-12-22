@@ -4,6 +4,7 @@ Object.assign(process.env,{NODE_ENV:'test',SEED_USERNAME:'tester',SEED_PASSWORD:
 delete process.env.DATABASE_URL;
 require('./database');
 require('./freshbooks');
+const gmail=require('./gmail');
 const gemini=require('../server/src/gemini/client');
 const {blankMaterial}=require('../server/src/quotes/model');
 gemini.photo=async kind=>kind==='receipt'?{store:'Home Depot',date:new Date().toISOString().slice(0,10),tax:3,
@@ -29,6 +30,7 @@ gemini.runIntakeTurn=async()=>({reply:'Allow for weather',suggestion:{bufferDays
     await require('../server/src/auth/users').createUser('settings'+browser,process.env.SEED_PASSWORD,'Settings Test');
     await require('../server/src/auth/users').createUser('billing'+browser,process.env.SEED_PASSWORD,'Billing');
     await require('../server/src/auth/users').createUser('themes'+browser,process.env.SEED_PASSWORD,'Invoice Themes');
+    await require('../server/src/auth/users').createUser('gmail'+browser,process.env.SEED_PASSWORD,'Gmail Draft Test');
     const user=await require('../server/src/auth/users').createUser('tester'+browser,process.env.SEED_PASSWORD,'Example');
     await require('../server/src/quotes/workshop').recordPrices(user.id,['Forms','Tile','Trim'].map(name=>({
       name,store:'Home Depot',unit:'each',packSize:1,unitPrice:75
@@ -36,6 +38,7 @@ gemini.runIntakeTurn=async()=>({reply:'Allow for weather',suggestion:{bufferDays
   }
   const app=express();
   app.use(express.static('client/dist'));
+  app.get('/__test/gmail',(_,res)=>res.json({drafts:gmail.drafts,revocations:gmail.revocations}));
   app.use(require('../server/src/app').createApp());
   app.listen(4199,'127.0.0.1');
 })();
