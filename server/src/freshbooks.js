@@ -6,20 +6,22 @@ const invoices = require('./quotes/invoices');
 const {FRESHBOOKS_ENABLED, FRESHBOOKS_CLIENT_ID:client_id, FRESHBOOKS_CLIENT_SECRET:client_secret,
   FRESHBOOKS_REDIRECT_URI:redirect_uri, FRESHBOOKS_TOKEN_ENCRYPTION_KEY:key} = process.env;
 const enabled = FRESHBOOKS_ENABLED==='true' && !!client_id && !!client_secret &&
-  /^https:\/\//.test(redirect_uri) && /^[a-f0-9]{64}$/i.test(key);
+  /^https:\/\//.test(redirect_uri) && URL.canParse(redirect_uri) && /^[a-f0-9]{64}$/i.test(key);
 const hash = value=>crypto.createHash('sha256').update(value).digest('hex');
 const one = async(sql,args)=>(await pool.query(sql,args)).rows[0];
 const connection = owner=>one('SELECT * FROM freshbooks_connections WHERE owner=$1',[owner]);
 const route = fn=>(req,res,next)=>fn(req.user.id,req,res).catch(next);
 
-function encrypt(owner,token) {
-  check(token?.access_token && token.refresh_token && token.expires_in>0,'Reconnect FreshBooks.',502);
+function seal(owner,data) {
   const iv=crypto.randomBytes(12);
   const cipher=crypto.createCipheriv('aes-256-gcm',Buffer.from(key,'hex'),iv);
   cipher.setAAD(Buffer.from(owner));
-  const bytes=cipher.update(JSON.stringify({access:token.access_token,refresh:token.refresh_token,
-    expires:Date.now()+token.expires_in*1000}));
+  const bytes=cipher.update(JSON.stringify(data));
   return Buffer.concat([iv,bytes,cipher.final(),cipher.getAuthTag()]).toString('base64');
+}
+function encrypt(owner,token) {
+  check(token?.access_token && token.refresh_token && token.expires_in>0,'Reconnect FreshBooks.',502);
+  return seal(owner,{access:token.access_token,refresh:token.refresh_token,expires:Date.now()+token.expires_in*1000});
 }
 function decrypt(owner,encoded) {
   try {
@@ -31,11 +33,11 @@ function decrypt(owner,encoded) {
   } catch { check(false,'Reconnect FreshBooks in Settings.',409); }
 }
 
-async function call(path,access,data) {
+async function call(path,access,data,method=data?'POST':'GET') {
   let response;
   try {
     response=await fetch('https://api.freshbooks.com'+path,{
-      method:data?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(12000),
+      method,redirect:'error',signal:AbortSignal.timeout(12000),
       headers:{'Content-Type':'application/json',...(access?{Authorization:'Bearer '+access}:{})},
       body:data?JSON.stringify(data):undefined
     });
@@ -71,11 +73,17 @@ async function accessFor(owner,c) {
   }
 }
 
+const webhooks=require('./freshbooks-webhooks')({
+  enabled:enabled && process.env.FRESHBOOKS_WEBHOOKS_ENABLED==='true',
+  origin:enabled ? new URL(redirect_uri).origin : '',
+  connection,accessFor,call,seal,decrypt,refreshPayment
+});
 router.get('/status',route(async(owner,req,res)=>{
   const c=enabled && await connection(owner);
-  res.json({enabled,connected:!!c?.tokens,businesses:c?.businesses||[],account:c?.account,preferred:!!c?.preferred});
+  res.json({enabled,connected:!!c?.tokens,businesses:c?.businesses||[],account:c?.account,preferred:!!c?.preferred,webhooks:await webhooks.status(owner,c?.account)});
 }));
 router.use((req,res,next)=>enabled?next():res.status(503).json({error:'FreshBooks is disabled or not configured.'}));
+router.use('/webhooks',webhooks.settings);
 router.get('/connect',route(async(owner,req,res)=>{
   const state=crypto.randomBytes(32).toString('hex');
   await pool.query(`INSERT INTO freshbooks_oauth VALUES($1,$2,$3,now()+interval '10 minutes')
@@ -110,12 +118,13 @@ router.post('/business',route(async(owner,{body},res)=>{
 }));
 router.post('/disconnect',route(async(owner,req,res)=>{
   await pool.query('DELETE FROM freshbooks_oauth WHERE owner=$1',[owner]);
+  const hooksRemoved=await webhooks.removeAll(owner);
   const c=await one('DELETE FROM freshbooks_connections WHERE owner=$1 RETURNING tokens',[owner]);
   if(c) {
     try { await call('/auth/oauth/revoke',null,{client_id,client_secret,token:decrypt(owner,c.tokens).refresh}); }
     catch { return res.json({warning:'Disconnected locally. Verify revocation in FreshBooks.'}); }
   }
-  res.json({ok:true});
+  res.json(hooksRemoved ? {ok:true} : {warning:'Disconnected locally. Remove the payment subscription in FreshBooks.'});
 }));
 
 const cents = n=>Math.round(Number(n)*100);
@@ -165,7 +174,11 @@ async function finish(owner,i,state,remote) {
 // Read-only. Never touches invoices.body, invoices.posted or invoice_payments -
 // QuoteBrace's own payment ledger stays independent of this FreshBooks snapshot.
 async function syncPayments(owner,i,state,remote) {
-  const totalCents=cents(remote?.amount?.amount);
+  check(remote?.amount?.code==='USD' && remote?.outstanding?.code==='USD' &&
+    remote.amount.amount!=null && remote.outstanding.amount!=null &&
+    cents(remote.amount.amount)===cents(i.totalAmount),
+    'FreshBooks returned a different invoice total or currency. Check manually.',409);
+  const totalCents=cents(remote.amount.amount);
   const outstandingCents=cents(remote?.outstanding?.amount);
   check(Number.isInteger(totalCents) && Number.isInteger(outstandingCents) &&
     outstandingCents>=0 && outstandingCents<=totalCents,
@@ -173,8 +186,23 @@ async function syncPayments(owner,i,state,remote) {
   const next={...state,fbStatus:remote.v3_status||'unknown',
     fbPaidCents:totalCents-outstandingCents,fbOutstandingCents:outstandingCents,
     fbSyncedAt:new Date().toISOString()};
-  await pool.query('UPDATE invoices SET export=$3 WHERE owner=$1 AND id=$2 AND export=$4',[owner,i.id,next,state]);
+  const result=await pool.query('UPDATE invoices SET export=$3 WHERE owner=$1 AND id=$2 AND export=$4',
+    [owner,i.id,next,state]);
+  check(result.rowCount,'A newer payment check finished. Try again.',409);
   return next;
+}
+
+async function refreshPayment(owner,i,account,access) {
+  const state=i?.integration;
+  check(state?.status==='exported' && state.account===account,
+    'Export and confirm the FreshBooks draft before syncing payments.',409);
+  const path='/accounting/account/'+encodeURIComponent(account)+'/invoices/invoices/'+encodeURIComponent(state.externalId);
+  const result=await call(path,access);
+  const remote=result?.response?.result?.invoice;
+  check(remote?.invoice_number===state.number && String(remote?.customerid)===state.client &&
+    String(remote?.invoiceid ?? remote?.id)===String(state.externalId),
+    'FreshBooks returned an unexpected invoice. Check manually.',409);
+  return syncPayments(owner,i,state,remote);
 }
 
 router.post('/:id/:action',route(async(owner,{params,body},res)=>{
@@ -193,16 +221,7 @@ router.post('/:id/:action',route(async(owner,{params,body},res)=>{
     check(matches?.length===1,'No unique result yet. Check FreshBooks. No new invoice was created.',409);
     return res.json(await finish(owner,i,s,matches[0]));
   }
-  if(params.action==='sync-payments') {
-    const s=i.integration;
-    check(s?.status==='exported' && s.account===account,
-      'Export and confirm the FreshBooks draft before syncing payments.',409);
-    const result=await api('invoices/invoices/'+encodeURIComponent(s.externalId));
-    const remote=result?.invoice;
-    check(remote?.invoice_number===s.number && String(remote?.customerid)===s.client,
-      'FreshBooks returned an unexpected invoice. Check manually.',409);
-    return res.json(await syncPayments(owner,i,s,remote));
-  }
+  if(params.action==='sync-payments') return res.json(await refreshPayment(owner,i,account,access));
   check(!i.integration,'Already submitted. Check export status.',409);
   const date=new Date().toISOString().slice(0,10);
   const number='QB-'+hash(i.id).slice(0,14).toUpperCase();
@@ -247,4 +266,5 @@ router.post('/:id/:action',route(async(owner,{params,body},res)=>{
   }
 }));
 
+router.webhooks=webhooks;
 module.exports=router;

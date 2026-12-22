@@ -325,20 +325,29 @@ test('simultaneous payments cannot exceed the amount still due',async()=>{
 
 test('FreshBooks disabled leaves local billing available and makes no provider calls',async()=>{
   const before=mock.calls.length;
+  const previousWebhookFlag=process.env.FRESHBOOKS_WEBHOOKS_ENABLED;
   const modulePath=require.resolve('../src/freshbooks');
   const original=require.cache[modulePath];
   delete require.cache[modulePath];
   process.env.FRESHBOOKS_ENABLED='false';
+  process.env.FRESHBOOKS_WEBHOOKS_ENABLED='true';
   const local=createApp().listen(0);
   try {
     await new Promise(resolve=>local.once('listening',resolve));
     const get=path=>fetch('http://127.0.0.1:'+local.address().port+'/api'+path,{headers:{cookie},redirect:'manual'});
-    assert.equal((await (await get(fb+'/status')).json()).enabled,false);
+    const state=await (await get(fb+'/status')).json();
+    assert.equal(state.enabled,false);
+    assert.equal(state.webhooks.enabled,false);
+    const callback=await fetch('http://127.0.0.1:'+local.address().port+'/api/webhooks/freshbooks/'+crypto.randomUUID(),
+      {method:'POST',body:new URLSearchParams({name:'payment.create',object_id:'1',account_id:'B2'})});
+    assert.equal(callback.status,404);
     assert.equal((await get(fb+'/connect')).status,503);
     assert.equal((await get('/billing')).status,200);
     assert.equal(mock.calls.length,before);
   } finally {
     process.env.FRESHBOOKS_ENABLED='true';
+    if(previousWebhookFlag===undefined) delete process.env.FRESHBOOKS_WEBHOOKS_ENABLED;
+    else process.env.FRESHBOOKS_WEBHOOKS_ENABLED=previousWebhookFlag;
     require.cache[modulePath]=original;
     await new Promise(resolve=>local.close(resolve));
   }

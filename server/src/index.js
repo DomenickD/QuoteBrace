@@ -66,6 +66,8 @@ async function start() {
       : '[gemini] GEMINI_API_KEY set - using live Gemini calls.');
   });
 
+  const stopWebhooks = require('./freshbooks').webhooks.startWorker();
+  server.once('close',stopWebhooks);
   return server;
 }
 

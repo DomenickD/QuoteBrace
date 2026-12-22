@@ -3,7 +3,8 @@ Object.assign(process.env,{NODE_ENV:'test',SEED_USERNAME:'tester',SEED_PASSWORD:
   SESSION_SECRET:require('crypto').randomUUID(),DATA_DIR:'test-results/session',GEMINI_API_KEY:'mock'});
 delete process.env.DATABASE_URL;
 require('./database');
-require('./freshbooks');
+const freshbooks=require('./freshbooks');
+process.env.FRESHBOOKS_WEBHOOKS_ENABLED='true';
 const gmail=require('./gmail');
 const gemini=require('../server/src/gemini/client');
 const {blankMaterial}=require('../server/src/quotes/model');
@@ -39,6 +40,14 @@ gemini.runIntakeTurn=async()=>({reply:'Allow for weather',suggestion:{bufferDays
   const app=express();
   app.use(express.static('client/dist'));
   app.get('/__test/gmail',(_,res)=>res.json({drafts:gmail.drafts,revocations:gmail.revocations}));
+  app.get('/__test/freshbooks',(_,res)=>res.json({
+    callbacks:[...freshbooks.callbacks.values()], invoiceReads:freshbooks.invoiceReads
+  }));
+  app.post('/__test/freshbooks',express.json(),(req,res)=>{
+    freshbooks.outstanding=req.body.outstanding;
+    res.sendStatus(204);
+  });
   app.use(require('../server/src/app').createApp());
-  app.listen(4199,'127.0.0.1');
+  const stop=require('../server/src/freshbooks').webhooks.startWorker();
+  app.listen(4199,'127.0.0.1').once('close',stop);
 })();

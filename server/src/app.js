@@ -15,6 +15,11 @@ function createApp() {
     res.set('X-Frame-Options', 'DENY');
     res.set('X-Content-Type-Options', 'nosniff');
     if (req.path.startsWith('/api/')) res.set('Cache-Control', 'no-store');
+    next();
+  });
+  // This callback has its own authentication and form parser.
+  app.use('/api/webhooks/freshbooks',require('./freshbooks').webhooks.receiver);
+  app.use((req,res,next)=>{
     if (!['GET','HEAD'].includes(req.method) &&
         (req.get('sec-fetch-site') === 'cross-site' || !req.is('application/json') && req.get('content-type') !== 'application/json')) {
       return res.status(403).json({error:'Use a same-origin JSON request.'});

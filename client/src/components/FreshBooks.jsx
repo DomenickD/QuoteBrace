@@ -9,9 +9,11 @@ export function FreshBooksSettings(){
   const [c,set]=useState(null);
   const [notice,report]=useState({failed:'Connection failed. Check app settings and permissions.',cancelled:'Connection cancelled.'}[new URLSearchParams(location.search).get('freshbooks')]);
   const [busy,wait]=useState(false);
+  const [account,setAccount]=useState(null);
+  const selected=account ?? c?.account ?? '';
   async function run(task){
     wait(true);
-    try {if(task) report(await task()); set(await getConnection());}
+    try {if(task) report(await task()); set(await getConnection()); setAccount(null);}
     catch(e){report(e.message);}
     finally{wait(false);}
   }
@@ -23,19 +25,41 @@ export function FreshBooksSettings(){
       <p>One-way draft export. Review and send in FreshBooks. Payments and edits stay in their original system.</p>
       <a href={'/api'+base+'/connect'}>{c.connected?'Reconnect':'Connect'} FreshBooks</a>
       {c.connected&&<>
-        <label>FreshBooks business<select value={c.account||''} onChange={e=>set({...c,account:e.target.value})}>
+        <label>FreshBooks business<select value={selected} onChange={e=>setAccount(e.target.value)}>
           <option value="">Choose business</option>
           {c.businesses.map(b=><option key={b.account} value={b.account}>{b.name} · {b.account}</option>)}
         </select></label>
         <label>Preferred invoicing system<select value={c.preferred?'fb':'qb'} onChange={e=>set({...c,preferred:e.target.value==='fb'})}>
           <option value="qb">QuoteBrace</option><option value="fb">FreshBooks</option></select></label>
         <div className="actions">
-          <button disabled={!c.account} onClick={()=>run(async()=>{await post('/business',{account:c.account,preferred:c.preferred});return 'Saved. Review drafts under Invoices.';})}>Save connection</button>
+          <button disabled={!selected} onClick={()=>run(async()=>{await post('/business',{account:selected,preferred:c.preferred});return 'Saved. Review drafts under Invoices.';})}>Save connection</button>
           <button className="secondary" onClick={()=>run(async()=>(await post('/disconnect')).warning||'Disconnected.')}>Disconnect</button>
         </div>
+        {c.account && selected===c.account && c.webhooks?.enabled && <PaymentWebhooks connection={c} run={run}/>}
       </>}
     </fieldset>}
   </section>;
+}
+
+function PaymentWebhooks({connection,run}) {
+  const state=connection.webhooks.state;
+  const action=(name,message)=>run(async()=>{
+    const result=await post('/webhooks/'+name,{account:connection.account});
+    return result.removed===false ? 'Stopped locally. Remove the payment subscription in FreshBooks.' : message;
+  });
+  return <div>
+    <h3>Automatic payment updates</h3>
+    <p>{state==='active' ? 'FreshBooks payment updates are active.' :
+      state==='off' ? 'Get payment status updates for invoices exported to this business.' :
+      'Verify the subscription after FreshBooks delivers its callback.'}</p>
+    <div className="actions">
+      {state==='off' ? <button onClick={()=>action('register','Subscription registered. Verify it to activate updates.')}>
+        Enable payment updates</button> : <>
+        {state!=='active' && <button onClick={()=>action('verify','Payment updates verified.')}>Verify payment updates</button>}
+        <button className="secondary" onClick={()=>action('remove','Payment updates stopped.')}>Stop payment updates</button>
+      </>}
+    </div>
+  </div>;
 }
 
 export function ExportPanel({invoice:i,connection:c,refresh}){

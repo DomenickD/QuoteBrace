@@ -157,6 +157,25 @@ export default function Billing({view,go}){
       if(view==='invoices')getConnection().then(connect).catch(()=>report('FreshBooks status unavailable.'));
     }).catch(e=>report(e.message));
   },[]);
+  useEffect(()=>{
+    if(view!=='invoices' || connection?.webhooks?.state!=='active')return;
+    let active=true;
+    const timer=setInterval(async()=>{
+      if(document.hidden)return;
+      try {
+        const updated=await request('/billing');
+        if(!active)return;
+        const snapshots=new Map(updated.list.map(i=>[i.id,i.integration]));
+        // Update read-only provider snapshots without replacing editable draft forms.
+        set(current=>current && {...current,list:current.list.map(i=>{
+          const snapshot=snapshots.get(i.id);
+          return (snapshot?.fbSyncedAt||'')>(i.integration?.fbSyncedAt||'')
+            ? {...i,integration:snapshot} : i;
+        })});
+      } catch { /* The next visible poll can retry. */ }
+    },3000);
+    return ()=>{active=false;clearInterval(timer);};
+  },[view,connection]);
   if(!data)return <p>{error||'Loading…'}</p>;
   if(view==='customers')return <>{error&&<p role="alert">{error}</p>}<Directory {...{data,customers,refresh,go}}/></>;
   const {list,events}=data;

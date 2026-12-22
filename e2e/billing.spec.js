@@ -1,3 +1,4 @@
+const {createHmac}=require('node:crypto');
 const {test,expect}=require('@playwright/test');
 
 test('customer reuse, payment history, receipts and FreshBooks review',async({page},info)=>{
@@ -24,6 +25,17 @@ test('customer reuse, payment history, receipts and FreshBooks review',async({pa
   await page.getByLabel('Preferred invoicing system').selectOption('fb');
   await click('Save connection');
   await expect(page.getByText(/Saved. Review drafts/)).toBeVisible();
+  await click('Enable payment updates');
+  await expect(page.getByText(/Subscription registered/)).toBeVisible();
+  const mockState=async()=> (await page.request.get('/__test/freshbooks')).json();
+  const callback=(await mockState()).callbacks.at(-1);
+  const url=new URL(callback.uri).pathname;
+  const verifier='fake-verifier-'+callback.callbackid;
+  // Deliver the provider's form-encoded verification challenge.
+  const challenge=await page.request.post(url,{form:{callback_id:callback.callbackid,verifier}});
+  expect(challenge.status()).toBe(204);
+  await click('Verify payment updates');
+  await expect(page.getByText('FreshBooks payment updates are active.')).toBeVisible();
   await click('Customers');
   await click('New customer');
   await fill('Name or company','Jordan');
@@ -53,6 +65,29 @@ test('customer reuse, payment history, receipts and FreshBooks review',async({pa
   await expect(page.getByText('Issue invoice',{exact:true})).toHaveCount(0);
   await click('Sync payment status');
   await expect(page.getByText(/FreshBooks reports \$0\.00 paid of \$[\d,.]+ · draft · Synced/)).toBeVisible();
+  const event={name:'payment.create',object_id:'311',account_id:'B2',business_id:'2',identity_id:'1'};
+  function deliver(payload, signingSecret=verifier) {
+    const canonical=Object.entries(payload).map(([key,value])=>JSON.stringify(key)+': '+JSON.stringify(value)).join(', ');
+    const signature=createHmac('sha256',signingSecret).update('{'+canonical+'}').digest('base64');
+    return page.request.post(url,{form:payload,headers:{'X-FreshBooks-Hmac-SHA256':signature}});
+  }
+  const originalReads=(await mockState()).invoiceReads;
+  expect((await deliver(event,'invalid-secret')).status()).toBe(403);
+  expect((await deliver({...event,account_id:'A1'})).status()).toBe(403);
+  expect((await mockState()).invoiceReads).toBe(originalReads);
+  await page.request.post('/__test/freshbooks',{data:{outstanding:'300.00'}});
+  // Delivery order and retries must never book a local payment.
+  expect((await deliver(event)).status()).toBe(204);
+  expect((await deliver(event)).status()).toBe(204);
+  await expect(page.getByText(/FreshBooks reports \$200\.00 paid of \$500\.00/)).toBeVisible({timeout:12000});
+  await page.request.post('/__test/freshbooks',{data:{outstanding:'0.00'}});
+  expect((await deliver({...event,name:'payment.update'})).status()).toBe(204);
+  await expect(page.getByText(/FreshBooks reports \$500\.00 paid of \$500\.00/)).toBeVisible({timeout:12000});
+  await page.request.post('/__test/freshbooks',{data:{outstanding:'500.00'}});
+  expect((await deliver({...event,name:'payment.delete'})).status()).toBe(204);
+  await expect(page.getByText(/FreshBooks reports \$0\.00 paid of \$500\.00/)).toBeVisible({timeout:12000});
+  expect((await page.request.get('/api/billing').then(r=>r.json())).events).toEqual([]);
+  await fits();
   await click('Customers');
   await page.getByLabel('Customer directory').selectOption({index:1});
   await click('Concrete slab');
@@ -164,6 +199,8 @@ test('customer reuse, payment history, receipts and FreshBooks review',async({pa
   await click('Settings');
   await click('Disconnect');
   await expect(page.getByText('Disconnected.')).toBeVisible();
+  expect((await deliver(event)).status()).toBe(404);
+  expect((await mockState()).callbacks).toHaveLength(0);
 
   // Opening credit counts on the issue date. Future balances stay out of reminders.
   await click('Customers');

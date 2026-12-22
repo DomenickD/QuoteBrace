@@ -5,7 +5,7 @@ Object.assign(process.env,{
   FRESHBOOKS_TOKEN_ENCRYPTION_KEY:'ab'.repeat(32)
 });
 const real=global.fetch;
-const mock={clients:[],calls:[],mode:'',created:null,outstanding:undefined};
+const mock={clients:[],calls:[],mode:'',created:null,outstanding:undefined,callbacks:new Map(),invoiceReads:0};
 global.fetch=async(url,options)=>{
   if(!String(url).startsWith('https://api.freshbooks.com/'))return real(url,options);
   const path=new URL(url).pathname;
@@ -21,6 +21,26 @@ global.fetch=async(url,options)=>{
   if(path.endsWith('/me'))return Response.json({response:{business_memberships:[
     {business:{name:'Example',account_id:'A1',id:1}},{business:{name:'Test Co',account_id:'B2',id:2}}
   ]}});
+  if(path.includes('/events/callbacks')){
+    if(options.method==='POST'){
+      const id=String(2001+mock.callbacks.size);
+      const callback={...data.callback,callbackid:id,verified:false};
+      mock.callbacks.set(id,callback);
+      return result({callback});
+    }
+    const id=path.split('/').at(-1);
+    const callback=mock.callbacks.get(id);
+    if(!callback)return Response.json({},{status:404});
+    if(options.method==='DELETE'){
+      mock.callbacks.delete(id);
+      return new Response(null,{status:204});
+    }
+    if(options.method==='PUT' && data.callback.verifier==='fake-verifier-'+id) {
+      callback.verified=true;
+      return result({callback});
+    }
+    return Response.json({},{status:400});
+  }
   if(path.endsWith('/clients')){
     if(mock.mode==='limit')return Response.json({},{status:429});
     if(data){
@@ -41,6 +61,7 @@ global.fetch=async(url,options)=>{
   const single=path.match(/\/invoices\/invoices\/(\d+)$/);
   if(single){
     if(mock.mode==='limit')return Response.json({},{status:429});
+    mock.invoiceReads++;
     return result({invoice:{...mock.created,
       outstanding:{amount:mock.outstanding ?? mock.created.amount.amount,code:'USD'}}});
   }
