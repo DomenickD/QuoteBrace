@@ -103,6 +103,13 @@ Run npm test and npm run test:e2e with Node 24 and Chrome. The suites use dispos
 4. Export is one-way. It requires an email, USD, no payments, no dollar tax or discount and a due date today or later. QuoteBrace has no verified tax-rate or external payment mapping. If a unit price cannot divide exactly into cents the approved line is exported as one lot with the original quantity in its description. QuoteBrace never sends FreshBooks email, marks a draft sent, or reads subsequent payment changes.
 5. An export reserves the quote revision before writing. Pending means the result is unknown. Use Check export status to search the original business by the stable QB number. Review means the client, total, currency or draft state needs inspection. Never clear a lock or repeat creation on a timeout. If a client creation is ambiguous, verify the client in FreshBooks before matching by exact email again. A stalled refresh requires reconnecting. No live account test is included. Before enabling broadly, verify OAuth, client selection, draft amount and disconnect with a dedicated test business and synthetic data only.
 
+### FreshBooks payment status sync
+
+- Once a draft shows "Total verified" after export, a Sync payment status button fetches that single invoice from FreshBooks and shows paid/outstanding amounts, its FreshBooks status and the sync time.
+- This is a read-only snapshot stored on the invoice's export column (fbPaidCents, fbOutstandingCents, fbStatus, fbSyncedAt). It never writes to invoices.body, invoices.posted or invoice_payments, so QuoteBrace's own payment ledger and dashboard totals (Outstanding, Overdue, Drafts) are unaffected. Exported invoices still appear under Drafts in QuoteBrace; check the synced line for the real payment state.
+- Sync is manual, matching Check export status. No webhooks or scheduled polling. Mismatched invoice number or client on the FreshBooks response is rejected rather than trusted.
+- No migration needed. Covered by server/test/invoices.test.js and e2e/billing.spec.js using the local FreshBooks simulator.
+
 ### Invoice PDF themes
 
 - In Settings under Business profile, choose Classic, Modern or Ledger and expand Preview invoice layout. The inline preview renders the first page of the same sample PDF available from Open sample PDF. It uses fictional customer data and the production invoice renderer. PDF.js loads when the preview opens.

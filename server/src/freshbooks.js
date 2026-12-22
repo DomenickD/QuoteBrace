@@ -162,6 +162,21 @@ async function finish(owner,i,state,remote) {
   return next;
 }
 
+// Read-only. Never touches invoices.body, invoices.posted or invoice_payments -
+// QuoteBrace's own payment ledger stays independent of this FreshBooks snapshot.
+async function syncPayments(owner,i,state,remote) {
+  const totalCents=cents(remote?.amount?.amount);
+  const outstandingCents=cents(remote?.outstanding?.amount);
+  check(Number.isInteger(totalCents) && Number.isInteger(outstandingCents) &&
+    outstandingCents>=0 && outstandingCents<=totalCents,
+    'FreshBooks returned an amount QuoteBrace could not read. Check manually.',502);
+  const next={...state,fbStatus:remote.v3_status||'unknown',
+    fbPaidCents:totalCents-outstandingCents,fbOutstandingCents:outstandingCents,
+    fbSyncedAt:new Date().toISOString()};
+  await pool.query('UPDATE invoices SET export=$3 WHERE owner=$1 AND id=$2 AND export=$4',[owner,i.id,next,state]);
+  return next;
+}
+
 router.post('/:id/:action',route(async(owner,{params,body},res)=>{
   const c=await connection(owner);
   check(c?.account && body.account===c.account,'Select the correct FreshBooks business in Settings.',409);
@@ -177,6 +192,16 @@ router.post('/:id/:action',route(async(owner,{params,body},res)=>{
     const matches=result?.invoices?.filter(x=>x.invoice_number===s.number);
     check(matches?.length===1,'No unique result yet. Check FreshBooks. No new invoice was created.',409);
     return res.json(await finish(owner,i,s,matches[0]));
+  }
+  if(params.action==='sync-payments') {
+    const s=i.integration;
+    check(s?.status==='exported' && s.account===account,
+      'Export and confirm the FreshBooks draft before syncing payments.',409);
+    const result=await api('invoices/invoices/'+encodeURIComponent(s.externalId));
+    const remote=result?.invoice;
+    check(remote?.invoice_number===s.number && String(remote?.customerid)===s.client,
+      'FreshBooks returned an unexpected invoice. Check manually.',409);
+    return res.json(await syncPayments(owner,i,s,remote));
   }
   check(!i.integration,'Already submitted. Check export status.',409);
   const date=new Date().toISOString().slice(0,10);

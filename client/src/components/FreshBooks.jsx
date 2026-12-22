@@ -1,5 +1,6 @@
 import React,{useState,useEffect} from 'react';
 import {request} from '../api';
+import {money} from './InvoiceTools';
 
 const base='/integrations/freshbooks';
 const post=(path,data={})=>request(base+path,{method:'POST',body:JSON.stringify(data)});
@@ -62,6 +63,12 @@ export function ExportPanel({invoice:i,connection:c,refresh}){
         s.status==='review'?'Client, status or total differs. Review in FreshBooks before sending. Reported total '+(s.remoteTotal??'unknown'):
         'Awaiting confirmation. Check FreshBooks before taking further action.'}</p>
       {s.account===c?.account&&s.status!=='exported'&&<button onClick={()=>run('reconcile')}>Check export status</button>}
+      {s.status==='exported'&&<>
+        <button onClick={()=>run('sync-payments')}>Sync payment status</button>
+        {s.fbSyncedAt&&<p>FreshBooks reports {money(s.fbPaidCents/100)} paid of{' '}
+          {money((s.fbPaidCents+s.fbOutstandingCents)/100)} · {s.fbStatus} · Synced{' '}
+          {s.fbSyncedAt.slice(0,16).replace('T',' ')}</p>}
+      </>}
     </>:<>
       <p>Export a draft to {business.name} · {business.account}. No email will be sent.</p>
       {!review?<button className={c.preferred?'':'secondary'} onClick={()=>run('matches')}>Export to FreshBooks</button>:<>

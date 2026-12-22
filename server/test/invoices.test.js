@@ -274,6 +274,7 @@ test('FreshBooks OAuth, rotation, client confirmation, draft lock and timeout re
   await post(path+'/export',data,409);
   await request(url+'/issue',{},'POST',409);
   await request(url,{},'DELETE',409);
+  await post(path+'/sync-payments',{account},409);
   mock.mode='';
   const reconciled=await post(path+'/reconcile',{account});
   assert.equal(reconciled.status,'exported');
@@ -281,6 +282,18 @@ test('FreshBooks OAuth, rotation, client confirmation, draft lock and timeout re
   assert.equal(mock.calls.filter(c=>c.data?.grant_type==='refresh_token').length,2);
   assert.ok(mock.calls.some(c=>c.path.includes('/account/B2/')));
   assert.doesNotMatch(JSON.stringify(mock.created),/Sam|dayRate|action_email|margin/);
+  const total=Math.round(Number(reconciled.remoteTotal)*100);
+  const unpaidSync=await post(path+'/sync-payments',{account});
+  assert.equal(unpaidSync.fbPaidCents,0);
+  assert.equal(unpaidSync.fbOutstandingCents,total);
+  mock.outstanding='0.00';
+  const paidSync=await post(path+'/sync-payments',{account});
+  assert.equal(paidSync.fbPaidCents,total);
+  assert.equal(paidSync.fbOutstandingCents,0);
+  assert.equal(paidSync.fbStatus,'draft');
+  mock.outstanding=undefined;
+  assert.equal(Number((await pool.query('SELECT posted FROM invoices WHERE id=$1',[draft.id])).rows[0].posted),0);
+  assert.equal((await pool.query('SELECT id FROM invoice_payments WHERE invoice=$1',[draft.id])).rows.length,0);
   mock.clients.push({...mock.clients[0],id:99});
   const other=await makeDraft();
   const next=fb+'/'+other.draft.id;

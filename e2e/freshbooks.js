@@ -5,7 +5,7 @@ Object.assign(process.env,{
   FRESHBOOKS_TOKEN_ENCRYPTION_KEY:'ab'.repeat(32)
 });
 const real=global.fetch;
-const mock={clients:[],calls:[],mode:'',created:null};
+const mock={clients:[],calls:[],mode:'',created:null,outstanding:undefined};
 global.fetch=async(url,options)=>{
   if(!String(url).startsWith('https://api.freshbooks.com/'))return real(url,options);
   const path=new URL(url).pathname;
@@ -37,6 +37,12 @@ global.fetch=async(url,options)=>{
     mock.created={...i,invoiceid:55,v3_status:'draft',amount:{amount:(total+(mock.mode==='mismatch'?1:0)).toFixed(2),code:'USD'}};
     if(mock.mode==='timeout')throw new Error('simulated timeout');
     return result({invoice:mock.created});
+  }
+  const single=path.match(/\/invoices\/invoices\/(\d+)$/);
+  if(single){
+    if(mock.mode==='limit')return Response.json({},{status:429});
+    return result({invoice:{...mock.created,
+      outstanding:{amount:mock.outstanding ?? mock.created.amount.amount,code:'USD'}}});
   }
   throw new Error('Unexpected provider request');
 };

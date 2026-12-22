@@ -51,6 +51,8 @@ test('customer reuse, payment history, receipts and FreshBooks review',async({pa
   await click('Create FreshBooks draft');
   await expect(page.getByText(/Total verified/)).toBeVisible();
   await expect(page.getByText('Issue invoice',{exact:true})).toHaveCount(0);
+  await click('Sync payment status');
+  await expect(page.getByText(/FreshBooks reports \$0\.00 paid of \$[\d,.]+ · draft · Synced/)).toBeVisible();
   await click('Customers');
   await page.getByLabel('Customer directory').selectOption({index:1});
   await click('Concrete slab');
