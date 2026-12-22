@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {FreshBooksSettings} from '../components/FreshBooks';
+import InvoiceThemePreview from '../components/InvoiceThemePreview';
 import { api } from '../api.js';
 
 export default function SettingsPage() {
@@ -48,6 +49,8 @@ export default function SettingsPage() {
         </div>
         <label>Business address<textarea value={profile.address || ''} onChange={e => edit({ address: e.target.value })} /></label>
         <label>Default payment terms / invoice notes<textarea value={profile.defaultTerms || ''} onChange={e => edit({ defaultTerms: e.target.value })} /></label>
+        <InvoiceThemePreview theme={profile.invoiceTheme || 'classic'}
+          onChange={invoiceTheme=>edit({invoiceTheme})}/>
         <button onClick={save}>Save business profile</button>
         {saved && <p role="status">Saved.</p>}
       </section>

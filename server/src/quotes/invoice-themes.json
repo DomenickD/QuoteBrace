@@ -1,0 +1,5 @@
+{
+  "classic": {"name":"Classic","description":"Black text and fine rules for a simple print layout."},
+  "modern": {"name":"Modern","description":"A navy header and a highlighted balance."},
+  "ledger": {"name":"Ledger","description":"A green accent and shaded rows for easy scanning."}
+}

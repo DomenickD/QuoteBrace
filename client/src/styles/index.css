@@ -162,3 +162,6 @@ input[hidden]{display:none}
 .reminder-editor{padding:12px 0 18px}
 .reminder-editor textarea{font:inherit;font-size:16px;line-height:1.5}
 @media(max-width:540px){.invoice-tools .grid{grid-template-columns:minmax(0,1fr)}}
+
+.invoice-theme-preview canvas{width:100%;max-width:520px;height:auto;margin:12px 0;background:#fff;border:1px solid var(--border)}
+.invoice-theme-preview a{display:block;margin:8px 0}

@@ -1,5 +1,6 @@
 const {randomUUID}=require('node:crypto');
 const {pool}=require('../db');
+const invoiceThemes=require('./invoice-themes.json');
 const {check,number,text,createQuote,blankMaterial,validateMaterial}=require('./model');
 const {stores,tiers,productUrl,productKey}=require('./estimate.mjs');
 const {round2}=require('./calc.mjs');
@@ -23,10 +24,12 @@ function preferences(data){
     area:text(data.area||'',100),brands:text(data.brands||'',200)};
 }
 function businessProfile(data){
+  const invoiceTheme=data.invoiceTheme ?? 'classic';
+  check(typeof invoiceTheme==='string' && Object.hasOwn(invoiceThemes,invoiceTheme),'Choose an invoice PDF theme.');
   return {businessName:text(data.businessName||'',200), address:text(data.address||'',500),
     phone:text(data.phone||'',50), email:text(data.email||'',200),
     website:text(data.website||'',200), license:text(data.license||'',100),
-    defaultTerms:text(data.defaultTerms||'',2000)};
+    defaultTerms:text(data.defaultTerms||'',2000), invoiceTheme};
 }
 function template(q){
   const {jobType,dimensions,measurements,calculation,baseDays,bufferDays,crew,otherCosts,targetMarginPercent}=q;

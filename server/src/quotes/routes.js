@@ -50,6 +50,22 @@ router.post('/preferences',asyncHandler(async(req,res)=>{
   await workshop.put(req.user.id,'prefs','defaults',prefs);
   res.json(prefs);
 }));
+router.get('/invoice-theme-preview/:theme',(req,res)=>{
+  const theme=req.params.theme;
+  if(!Object.hasOwn(require('./invoice-themes.json'),theme)) return res.status(404).json({error:'Theme not found.'});
+  res.type('pdf').set('Content-Disposition','inline; filename="sample-invoice.pdf"');
+  renderInvoicePdf({
+    businessProfile:{businessName:'Oak Street Handyman',address:'42 Oak Street',phone:'(555) 010-0118',invoiceTheme:theme},
+    customer:{name:'Taylor Morgan',address:'18 Pine Street'},
+    invoiceNumber:'SAMPLE-001',status:'issued',issuedAt:'2026-01-15',dueDate:'2026-02-14',
+    jobType:'Fence repair',
+    scopeSummary:[
+      {name:'Replace damaged fence boards',quantityNeeded:6,unit:'boards',amount:360},
+      {name:'Replace gate hardware',quantityNeeded:1,unit:'set',amount:140}
+    ],
+    total:500,paid:100,balance:400,terms:'Thank you for your business. Please include the invoice number with payment.'
+  }).pipe(res);
+});
 router.post('/business-profile',asyncHandler(async(req,res)=>{
   const profile=workshop.businessProfile(req.body);
   await workshop.put(req.user.id,'profile','business',profile);
