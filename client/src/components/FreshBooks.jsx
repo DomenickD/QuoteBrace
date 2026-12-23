@@ -7,7 +7,7 @@ const post=(path,data={})=>request(base+path,{method:'POST',body:JSON.stringify(
 export const getConnection=()=>request(base+'/status');
 export function FreshBooksSettings(){
   const [c,set]=useState(null);
-  const [notice,report]=useState({failed:'Connection failed. Check app settings and permissions.',cancelled:'Connection cancelled.'}[new URLSearchParams(location.search).get('freshbooks')]);
+  const [notice,report]=useState({connected:'FreshBooks signed in. Choose your business and save the connection.',failed:'FreshBooks could not connect. Confirm that you can access your business in FreshBooks and try again.',cancelled:'Connection cancelled.'}[new URLSearchParams(location.search).get('freshbooks')]);
   const [busy,wait]=useState(false);
   const [account,setAccount]=useState(null);
   const selected=account ?? c?.account ?? '';
@@ -17,13 +17,34 @@ export function FreshBooksSettings(){
     catch(e){report(e.message);}
     finally{wait(false);}
   }
-  useEffect(()=>{run();},[]);
-  return <section><h2>FreshBooks</h2>
+  useEffect(()=>{
+    run();
+    const url=new URL(location.href);
+    if(url.searchParams.has('freshbooks')){
+      url.searchParams.delete('freshbooks');
+      history.replaceState(history.state,'',url);
+    }
+  },[]);
+  return <section id="freshbooks-settings" aria-labelledby="freshbooks-heading">
+    <h2 id="freshbooks-heading">FreshBooks</h2>
     {notice&&<p role="status">{notice}</p>}
-    {c&&!c.enabled&&<p>Optional draft export is disabled. You can still issue invoices in QuoteBrace.</p>}
+    {c&&!c.enabled&&<p>FreshBooks connection is currently unavailable. Your QuoteBrace administrator needs to enable it for this site. You can still issue invoices in QuoteBrace.</p>}
+    <details className="integration-guide" open={!!c&&!c.account}>
+      <summary>How to connect your FreshBooks business</summary>
+      <ol>
+        <li>Choose <strong>Connect FreshBooks</strong> and sign in on FreshBooks with an account that can access your business, clients and invoices.</li>
+        <li>Review the permissions in FreshBooks and approve the connection.</li>
+        <li>Back here, choose your business and preferred invoicing system, then choose <strong>Save connection</strong>.</li>
+        <li>On a finalized quote, choose <strong>Create invoice draft</strong>. Open the draft under <strong>Invoices</strong> and choose <strong>Export to FreshBooks</strong>. Check the client and amounts, then review and send the draft from FreshBooks.</li>
+      </ol>
+    </details>
     {c?.enabled&&<fieldset disabled={busy}>
       <p>One-way draft export. Review and send in FreshBooks. Payments and edits stay in their original system.</p>
-      <a href={'/api'+base+'/connect'}>{c.connected?'Reconnect':'Connect'} FreshBooks</a>
+      {c.connected && c.account && <p>Connected business · {c.businesses.find(b=>b.account===c.account)?.name || c.account}</p>}
+      {c.connected && !c.account && <p>Choose and save your FreshBooks business to finish connecting.</p>}
+      <div className="actions">
+        <a className="secondary" href={'/api'+base+'/connect'}>{c.connected?'Reconnect':'Connect'} FreshBooks</a>
+      </div>
       {c.connected&&<>
         <label>FreshBooks business<select value={selected} onChange={e=>setAccount(e.target.value)}>
           <option value="">Choose business</option>

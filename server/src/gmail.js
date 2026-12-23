@@ -55,7 +55,11 @@ async function tokenRequest(params, error) {
 
 router.get('/status',route(async(req,res)=>{
   const connected = enabled ? await connection(req.user.id) : null;
-  res.json({enabled,email:connected?.email ?? null});
+  res.json({
+    enabled,
+    email:connected?.email ?? null,
+    testing:process.env.GMAIL_OAUTH_TESTING !== 'false'
+  });
 }));
 
 router.use((req,res,next)=>{

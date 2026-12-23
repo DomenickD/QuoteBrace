@@ -25,8 +25,13 @@ test('connects Gmail and creates an editable invoice draft with the saved PDF',a
   await login('gmail');
   await click('Settings');
   await expect(page.getByText('Gmail invoice drafts',{exact:true})).toBeVisible();
+  await expect(page.getByRole('link',{name:'Gmail setup'})).toHaveAttribute('href','#gmail-settings');
+  await expect(page.getByText('How to connect Gmail and make a draft')).toBeVisible();
+  await expect(page.getByText(/Google Testing mode requires an approved test address/)).toBeVisible();
   await click('Connect Gmail');
   await expect(page.getByText('Connected to owner@example.test')).toBeVisible();
+  await page.getByText('How to connect Gmail and make a draft').click();
+  await expect(page.getByText(/Back here, check that your work email/)).toBeVisible();
   expect((await page.request.get(callback.href,{maxRedirects:0})).status()).toBe(400);
   await fill('Business name','Gmail Test Co');
   await page.getByLabel('Default invoice PDF theme').selectOption('ledger');

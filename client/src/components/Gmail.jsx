@@ -65,14 +65,26 @@ export function GmailSettings() {
     }
   }
 
-  return <section>
-    <h2>Gmail invoice drafts</h2>
+  return <section id="gmail-settings" aria-labelledby="gmail-heading">
+    <h2 id="gmail-heading">Gmail invoice drafts</h2>
     {notice && <p role="status">{notice}</p>}
     {unavailable && <p>Gmail settings are unavailable. Reload to try again.</p>}
     {status && !status.enabled && <p>Gmail draft creation is disabled.</p>}
     {status?.enabled && <>
       <p>Connect your mailbox to create invoice drafts with the PDF attached. Open Gmail to review and send them.</p>
       {status.email && <p>Connected to {status.email}</p>}
+      <details className="integration-guide" open={!status.email}>
+        <summary>How to connect Gmail and make a draft</summary>
+        <ol>
+          <li>Choose <strong>{status.email ? 'Reconnect Gmail' : 'Connect Gmail'}</strong> and select the Google account you use for work.</li>
+          <li>Review the QuoteBrace request on Google. Allow <strong>Manage drafts and send emails</strong> to create drafts in Gmail. You choose when to send them from Gmail.</li>
+          <li>Back here, check that your work email is displayed.</li>
+          <li>Open an issued invoice under <strong>Invoices</strong>, choose <strong>Create Gmail draft</strong>, review the details, then choose <strong>Save draft to Gmail</strong>. Open Gmail Drafts to check the attached PDF.</li>
+        </ol>
+        {status.testing && <p>Google Testing mode requires an approved test address and expires access after seven days.
+          If Google blocks your address, ask your QuoteBrace administrator to add it as a test user.
+          If access expires, choose <strong>Reconnect Gmail</strong>.</p>}
+      </details>
       <div className="actions">
         <button type="button" disabled={busy} onClick={connect}>{status.email ? 'Reconnect Gmail' : 'Connect Gmail'}</button>
         {status.email && <button type="button" className="secondary" disabled={busy} onClick={disconnect}>Disconnect Gmail</button>}

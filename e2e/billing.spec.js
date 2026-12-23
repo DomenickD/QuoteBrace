@@ -20,11 +20,16 @@ test('customer reuse, payment history, receipts and FreshBooks review',async({pa
     const state=new URL(start.headers().location).searchParams.get('state');
     await route.fulfill({status:302,headers:{location:'http://127.0.0.1:4199/api/integrations/freshbooks/callback?code=mock&state='+state}});
   });
-  await page.getByText('Connect FreshBooks',{exact:true}).click();
+  await expect(page.getByRole('link',{name:'FreshBooks setup'})).toHaveAttribute('href','#freshbooks-settings');
+  await page.getByRole('link',{name:'FreshBooks setup'}).click();
+  await expect(page.getByText('How to connect your FreshBooks business')).toBeVisible();
+  await page.getByRole('link',{name:'Connect FreshBooks',exact:true}).click();
+  await expect(page.getByText('Choose and save your FreshBooks business to finish connecting.')).toBeVisible();
   await page.getByLabel('FreshBooks business').selectOption('B2');
   await page.getByLabel('Preferred invoicing system').selectOption('fb');
   await click('Save connection');
   await expect(page.getByText(/Saved. Review drafts/)).toBeVisible();
+  await expect(page.getByText('Connected business · Test Co')).toBeVisible();
   await click('Enable payment updates');
   await expect(page.getByText(/Subscription registered/)).toBeVisible();
   const mockState=async()=> (await page.request.get('/__test/freshbooks')).json();

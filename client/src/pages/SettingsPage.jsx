@@ -38,6 +38,10 @@ export default function SettingsPage() {
     <fieldset disabled={busy}>
       <header><div><small>Workspace</small><h1>Settings</h1></div></header>
       {error && <p className="error-text">{error}</p>}
+      <nav className="actions" aria-label="Integration settings">
+        <a href="#gmail-settings">Gmail setup</a>
+        <a href="#freshbooks-settings">FreshBooks setup</a>
+      </nav>
       <section>
         <h2>Business profile</h2>
         <p>Shown on every invoice you issue. Changes never affect invoices already issued.</p>
