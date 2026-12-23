@@ -7,6 +7,20 @@ async function signIn(page,username){
   await page.getByRole('button',{name:'Sign in'}).click();
 }
 
+test('setup guides explain Gmail testing and keep disabled FreshBooks unavailable',async({page},info)=>{
+  await page.route('**/api/integrations/freshbooks/status',route=>route.fulfill({json:{enabled:false}}));
+  await signIn(page,'settings'+info.project.name);
+  await page.getByRole('button',{name:'Settings'}).click();
+  await page.getByRole('link',{name:'Gmail setup'}).click();
+  await expect(page.getByText(/expires access after seven days/)).toBeVisible();
+  await expect(page.getByRole('button',{name:'Connect Gmail',exact:true})).toBeEnabled();
+  await page.getByRole('link',{name:'FreshBooks setup'}).click();
+  await expect(page.getByText(/FreshBooks connection is currently unavailable/)).toBeVisible();
+  await expect(page.getByText(/Back here, choose your business/)).toBeVisible();
+  await expect(page.getByRole('link',{name:'Connect FreshBooks'})).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
 test('business profile persists across reload and stays private to the account',async({page},info)=>{
   const name='settings'+info.project.name;
   await signIn(page,name);
