@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {LibraryTools,Calculator,Basket,PricePicker} from '../components/Estimator.jsx';
+import QuickAddMaterials from '../components/QuickAddMaterials.jsx';
 import {JobPanel,Capture} from '../components/FieldTools.jsx';
 import {starterFor} from '../components/Starter';
 import {Comparison,ChangeNotice,PriceSheet} from '../components/PriceBook';
@@ -361,6 +362,7 @@ export default function QuoteBuilderPage({initial,dirtyRef}) {
         {!locked && !live && <p>Manual mode · Set GEMINI_API_KEY on the server for planning and chat. Saved prices work without a key.</p>}
       </section>
       <section id="supplies"><small>03 / Supplies</small><h2>Materials</h2>
+        {!locked&&<QuickAddMaterials key={q.id} {...{q,settings,change}}/>}
         <p>Check pack sizes and local prices before confirming. Changes to specifications clear the price. Review prices after changing quantities.</p>
         {!locked&&<PriceReview materials={q.materials} change={change}/>}
         {!locked&&<><Calculator key={q.id+JSON.stringify(q.measurements)} {...{q,change,applyAndPrice}}/><Basket {...{q,settings,change}}/></>}
