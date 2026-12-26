@@ -57,7 +57,7 @@ async function runIntakeTurn({quote:q,userMessage,plan}, models=ai.models) {
     });
     const result = JSON.parse(response.text);
     const suggestion = {};
-    if (plan || result.bufferDays != null) {
+    if (result.bufferDays != null) {
       suggestion.bufferDays = number(result.bufferDays,plan ? 0.01 : 0,3650);
       suggestion.bufferNote = text(result.bufferNote || result.reply,2000);
     }

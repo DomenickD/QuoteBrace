@@ -24,6 +24,21 @@ test('planning excludes contact and worker names, returns an unpriced proposal o
   assert.equal(result.suggestion.bufferDays,0.5);
   assert.equal(result.suggestion.materials[0].unitPrice,null);
 });
+
+test('planning can ask for scope details without proposing extra days or materials',async()=>{
+  const quote={...createQuote('owner'),baseDays:2,bufferDays:0.5};
+  const reply='You have 2.5 days scheduled. What work is included?';
+  const result=await runIntakeTurn({quote,plan:true,userMessage:'Review the schedule'}, {
+    async generateContent({contents}){
+      const {context}=JSON.parse(contents.at(-1).parts[0].text);
+      assert.equal(context.job,'');
+      assert.equal(context.idealDays,2);
+      assert.equal(context.bufferDays,0.5);
+      return {text:JSON.stringify({reply})};
+    }
+  });
+  assert.deepEqual(result,{reply,suggestion:{materials:[]}});
+});
 test('autofill retries a deadline once and preserves quota errors',async()=>{
   const {runFullIntakeTurn}=require('../src/gemini/realClient');
   const args={quote:createQuote('tester'),userMessage:'one day slab'};

@@ -1,6 +1,6 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
-const {jobs,calculate,baskets,choices}=require('../src/quotes/estimate.mjs');
+const {jobs,calculate,baskets,choices,footingLengthField,slabConcreteVolumes,quoteConcreteBreakdown}=require('../src/quotes/estimate.mjs');
 const {materialLineTotal}=require('../src/quotes/calc.mjs');
 const {template,ledger}=require('../src/quotes/workshop');
 const {blankMaterial,createQuote}=require('../src/quotes/model');
@@ -11,6 +11,49 @@ test('ten foot square and ten percent waste round up once at checkout',()=>{
     assert.equal(materialLineTotal({...m,unitPrice:1}).packsToBuy,expected,job);
     assert.deepEqual(calculate(job,0,10,10,jobs[job]),[]);
   }
+});
+test('footer slab adds only the concrete below the slab and counts corners once',()=>{
+  const job='Footer Slab';
+  const values={...jobs[job],'Footing width (in)':12,'Footing depth below slab (in)':18};
+  const [mix]=calculate(job,12,8,10,values);
+  // 32 cu ft of slab plus 54 cu ft in a 1 ft perimeter strip, 1.5 ft deep.
+  assert.equal(mix.quantityNeeded,86);
+  assert.equal(materialLineTotal({...mix,unitPrice:1}).packsToBuy,158);
+  assert.deepEqual(calculate(job,12,8,10,jobs[job]),[]);
+  assert.deepEqual(calculate(job,12,8,10,{...values,'Footing width (in)':48}),[]);
+  assert.deepEqual(calculate(job,12,8,10,{...values,'Footing depth below slab (in)':0}),[]);
+});
+test('custom footing length replaces the perimeter estimate and is optional on older drafts',()=>{
+  const job='Footer Slab';
+  const values={...jobs[job],'Footing width (in)':12,'Footing depth below slab (in)':18};
+  delete values[footingLengthField];
+  assert.equal(calculate(job,12,8,0,values)[0].quantityNeeded,86);
+  assert.equal(calculate(job,12,8,0,{...values,[footingLengthField]:12})[0].quantityNeeded,50);
+  assert.equal(calculate(job,12,8,0,{...values,[footingLengthField]:48})[0].quantityNeeded,104);
+  assert.deepEqual(calculate(job,12,8,0,{...values,[footingLengthField]:-1}),[]);
+});
+test('footer slab sums runs with different dimensions and rejects incomplete runs',()=>{
+  const job='Footer Slab';
+  const values={...jobs[job],'Footing width (in)':12,'Footing depth below slab (in)':18};
+  const runs=[{lengthFt:8,widthIn:18,depthIn:6},{lengthFt:4,widthIn:6,depthIn:12}];
+  assert.deepEqual(slabConcreteVolumes(job,12,8,values,runs),{slab:32,footings:[54,6,2],total:94});
+  assert.equal(calculate(job,12,8,0,values,runs)[0].quantityNeeded,94);
+  assert.equal(calculate(job,12,8,0,{...values,[footingLengthField]:12},runs)[0].quantityNeeded,58);
+  assert.deepEqual(calculate(job,12,8,0,values,[...runs,{lengthFt:3,widthIn:12,depthIn:null}]),[]);
+  assert.deepEqual(calculate(job,12,8,0,values,{}),[]);
+});
+test('the quote shows the applied footing volumes for bagged or delivered concrete',()=>{
+  const job='Footer Slab';
+  const values={...jobs[job],'Footing width (in)':12,'Footing depth below slab (in)':12,[footingLengthField]:12};
+  const footingRuns=[{lengthFt:8,widthIn:18,depthIn:6}];
+  const calculation={job,length:10,width:10,waste:10,values,footingRuns};
+  const [mix]=calculate(job,10,10,10,values,footingRuns);
+  const breakdown=quoteConcreteBreakdown({calculation,materials:[mix]});
+  assert.deepEqual(breakdown.volumes.footings,[12,6]);
+  const delivered={name:'Ready-mix delivery · 2.1 cu yd',quantityNeeded:1,unit:'lot',wastePercent:0};
+  assert.deepEqual(quoteConcreteBreakdown({calculation,materials:[delivered]}),breakdown);
+  assert.equal(quoteConcreteBreakdown({calculation,materials:[]}),null);
+  assert.equal(quoteConcreteBreakdown({calculation,materials:[{...mix,quantityNeeded:1}]}),null);
 });
 test('ignore old, other region and wrong pack, honor tier and brand and compare complete baskets only',()=>{
   const item=blankMaterial({name:'Tile',packSize:10,quantityNeeded:21});

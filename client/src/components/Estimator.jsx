@@ -1,15 +1,16 @@
 import {findStarters} from './Starter';
 import {PriceBook} from './PriceBook';
 import React,{useState} from 'react';
-import {jobs,calculate,stores,tiers,baskets,choices,fresh,key,productKey} from '../../../server/src/quotes/estimate.mjs';
-import {materialLineTotal,round2} from '../../../server/src/quotes/calc.mjs';
+import {jobs,calculate,stores,tiers,baskets,choices,fresh,key,productKey,footingLengthField,slabConcreteVolumes,
+  readyMixOrderYards,readyMixDeliveryName} from '../../../server/src/quotes/estimate.mjs';
+import {materialLineTotal,quantityWithWaste,round2} from '../../../server/src/quotes/calc.mjs';
 import {api} from '../api';
 
 export const money=n=>n==null?'—':n.toLocaleString('en-US',{style:'currency',currency:'USD'});
-export function Pick({label,value,options,onChange,empty}){
+export function Pick({label,value,options,onChange,empty,labels}){
   return <label>{label}<select value={value||''} onChange={e=>onChange(e.target.value)}>
     {empty&&<option value="">{empty}</option>}
-    {options.map(option=><option key={option}>{option}</option>)}
+    {options.map(option=><option key={option} value={option}>{labels?.[option]??option}</option>)}
   </select></label>;
 }
 export function Num({label,value,onChange}){
@@ -97,30 +98,52 @@ export function Basket({q,settings,change}){
   </>;
 }
 
+const calculatorLabels={Concrete:'Mono Slab'};
+const hiddenCalculatorFields=new Set(['Base depth (in)','Bag yield (cu ft)','Stake spacing (ft)','Stakes per pack']);
+const primaryFootingFields=[footingLengthField,'Footing width (in)','Footing depth below slab (in)'];
+const runFields={lengthFt:'Length (linear ft)',widthIn:'Width (in)',depthIn:'Depth below slab (in)'};
+
+export function ConcreteBreakdown({volumes,totalWithWaste,waste}){
+  const parts=[['Slab',volumes.slab],...volumes.footings.map((volume,index)=>[
+    index===0?'Primary footing':`Additional footing run ${index}`,volume])];
+  const totals=[['Total before waste',volumes.total],[`Total with ${waste}% waste`,totalWithWaste]];
+  const row=([label,cuFt])=><tr key={label}><th scope="row">{label}</th><td>{round2(cuFt)}</td><td>{round2(cuFt/27)}</td></tr>;
+  return <table className="concrete-breakdown">
+    <caption>Concrete volume</caption>
+    <thead><tr><th scope="col">Part</th><th scope="col">cu ft</th><th scope="col">cu yd</th></tr></thead>
+    <tbody>{parts.map(row)}</tbody>
+    <tfoot>{totals.map(row)}</tfoot>
+  </table>;
+}
+
 export function Calculator({q,change,applyAndPrice}){
   const previous=q.calculation;
   const measured=q.measurements;
   const [job,select]=useState(previous?.job||measured?.job||'Concrete');
   const [values,edit]=useState(()=>({...jobs[job],...(job==='Concrete'&&measured?{'Thickness (in)':measured.thicknessIn}:{}),...previous?.values}));
+  const [footingRuns,setFootingRuns]=useState(()=>previous?.footingRuns??[]);
   const [length,L]=useState(previous?.length??measured?.lengthFt??null),[width,W]=useState(previous?.width??measured?.widthFt??null),[waste,extra]=useState(previous?.waste??10);
   const [bag,B]=useState(null),[yard,Y]=useState(null),[delivery,D]=useState(0);
   const [ready,R]=useState(false);
   const [note,setNote]=useState('');
   const fence=job==='Fencing';
-  const result=calculate(job,length,fence?1:width,waste,values);
-  const slab=job==='Concrete'&&result.length>0;
-  const volume=slab?Math.ceil(result[0].quantityNeeded*(1+waste/100)/27*100)/100:0;
+  const footer=job==='Footer Slab';
+  const result=calculate(job,length,fence?1:width,waste,values,footingRuns);
+  const slab=(job==='Concrete'||footer)&&result.length>0;
+  const totalWithWaste=slab?quantityWithWaste(result[0].quantityNeeded,waste):0;
+  const volume=readyMixOrderYards(totalWithWaste);
+  const breakdown=footer&&slab?slabConcreteVolumes(job,length,width,values,footingRuns):null;
   const bagCount=slab?materialLineTotal({...result[0],unitPrice:1}).packsToBuy:0;
   const offer=slab&&ready&&yard>0&&delivery!=null&&delivery>=0;
   if(offer) result[0]={name:'Ready-mix concrete',unit:'cu yd',quantityNeeded:volume,packSize:0.01,wastePercent:0,
     specNotes:'Includes waste. Confirm delivery minimum and supplier increment.'};
   const match=q.dimensions?.match(/(\d+(?:\.\d+)?)\s*(?:ft|')?\s*[x×]\s*(\d+(?:\.\d+)?)/i);
-  function choose(name){select(name);edit(jobs[name]);R(false);setNote('');}
+  function choose(name){select(name);edit(jobs[name]);setFootingRuns([]);R(false);setNote('');}
   function add(auto){
     const lines=result.map(m=>({...m,id:crypto.randomUUID(),priceStatus:'unpriced'}));
     if(slab&&!offer&&bag>0) Object.assign(lines[0],{unitPrice:bag,priceStatus:'confirmed'});
     // Ready mix uses a single quoted lot, avoiding per-hundredth currency rounding.
-    if(offer) Object.assign(lines[0],{name:'Ready-mix delivery · '+volume+' cu yd',quantityNeeded:1,packSize:1,unit:'lot',
+    if(offer) Object.assign(lines[0],{name:readyMixDeliveryName(volume),quantityNeeded:1,packSize:1,unit:'lot',
       unitPrice:round2(volume*yard+delivery),priceStatus:'confirmed',specNotes:'Delivered price including '+money(delivery)+' delivery'});
     const existing=q.materials.slice();
     const unique=[];
@@ -134,24 +157,59 @@ export function Calculator({q,change,applyAndPrice}){
       }
     }
     if(count&&!window.confirm('Replace quantities and reset prices on '+count+' matching lines? Other lines stay unchanged.')) return;
-    const dimensions=fence?length+' ft':length+' x '+width+' ft'+(slab?' · '+values['Thickness (in)']+' in thick':'');
+    let dimensions=fence?length+' ft':length+' x '+width+' ft';
+    if(slab) dimensions+=' · '+values['Thickness (in)']+' in thick';
+    if(footer){
+      const footing=values[footingLengthField]==null?'Perimeter footing':`${values[footingLengthField]} linear ft of footing`;
+      dimensions+=` · ${footing}, ${values['Footing width (in)']} in wide, ${values['Footing depth below slab (in)']} in below slab`;
+      if(footingRuns.length) dimensions+=` · Additional footing runs (${footingRuns.length})`;
+    }
     const apply=auto?applyAndPrice:change;
-    apply({materials:[...existing,...unique],jobType:q.jobType||job,dimensions,
-      calculation:{job,length,width:fence?1:width,waste,values}});
+    apply({materials:[...existing,...unique],jobType:q.jobType||(calculatorLabels[job]??job),dimensions,
+      calculation:{job,length,width:fence?1:width,waste,values,...(footer&&footingRuns.length?{footingRuns}:{})}});
     setNote('Added '+unique.length+' and updated '+count+' matching lines. Review other packs and previously added items separately.');
   }
   return <details id="calculator" className="tool"><summary>Calculate materials from measurements</summary>
-    <Pick label="Calculator" options={Object.keys(jobs)} value={job} onChange={choose}/>
+    <Pick label="Calculator" options={Object.keys(jobs)} value={job} onChange={choose} labels={calculatorLabels}/>
     <p>Use actual surface dimensions in feet. Check coverage, supports, fastening, cuts and local requirements against your plans. Defaults are editable allowances.</p>
     {match&&!fence&&<button className="secondary" onClick={()=>{L(+match[1]);W(+match[2]);}}>Use {match[1]} × {match[2]} feet</button>}
     <div className="grid">
       <Num label="Length (ft)" value={length} onChange={L}/>
       {!fence&&<Num label="Width (ft)" value={width} onChange={W}/>}
-      {Object.entries(values).map(([label,value])=><Num key={label} {...{label,value}} onChange={v=>edit({...values,[label]:v})}/>)}
+      {Object.entries(values)
+        .filter(([field])=>!hiddenCalculatorFields.has(field)&&!primaryFootingFields.includes(field))
+        .map(([field,value])=><Num key={field} label={field}
+          value={value} onChange={v=>edit({...values,[field]:v})}/>)}
       <Num label="Waste allowance (%)" value={waste} onChange={extra}/>
     </div>
+    {footer&&<>
+      <p>Use the slab’s outside dimensions and measure footing depth from the underside of the slab. Leave the primary length blank for a full perimeter. Where runs meet, exclude any overlap from the added lengths.</p>
+      <fieldset>
+        <legend>Primary footing</legend>
+        {values[footingLengthField]==null&&length>0&&width>0&&values['Footing width (in)']>=6*Math.min(length,width)&&
+          <p>For a full perimeter, footing width must be under half the slab’s shortest side.</p>}
+        <div className="grid">
+          {primaryFootingFields.map(field=><Num key={field} label={field===footingLengthField?'Footing length (linear ft)':field}
+            value={values[field]} onChange={value=>edit({...values,[field]:value})}/>)}
+        </div>
+      </fieldset>
+      {footingRuns.map((run,index)=><fieldset key={index}>
+        <legend>Additional footing run {index+1}</legend>
+        <div className="grid">
+          {Object.entries(runFields).map(([field,label])=><Num key={field} label={label}
+            value={run[field]} onChange={value=>setFootingRuns(runs=>runs.map((item,i)=>i===index?{...item,[field]:value}:item))}/>)}
+        </div>
+        <button type="button" className="secondary" onClick={()=>setFootingRuns(runs=>runs.filter((_,i)=>i!==index))}>
+          Remove footing run {index+1}
+        </button>
+      </fieldset>)}
+      <button type="button" className="secondary" onClick={()=>setFootingRuns(runs=>[...runs,{lengthFt:null,widthIn:null,depthIn:null}])}>
+        Add footing run
+      </button>
+    </>}
     {slab&&<>
-      <p>{bagCount} bags or {volume} cu yd including waste. Verify base, reinforcement and order minimums.</p>
+      {breakdown&&<ConcreteBreakdown volumes={breakdown} {...{totalWithWaste,waste}}/>}
+      <p>{footer&&'Order estimate · '}{bagCount} bags or {volume} cu yd including waste. Verify base, reinforcement and order minimums.</p>
       <div className="grid"><Num label="Bag price ($)" value={bag} onChange={B}/>
         <Num label="Ready mix per yard ($)" value={yard} onChange={Y}/>
         <Num label="Delivery fee ($)" value={delivery} onChange={D}/></div>

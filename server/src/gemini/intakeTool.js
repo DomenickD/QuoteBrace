@@ -15,6 +15,8 @@ The app calculates cost / (1 - margin fraction). Flag risks and suggest change o
 for uncertain scope. Do not claim changes have been saved. Use plain text.
 When planning, suggest positive EXTRA crew days beyond ideal days (round up to half-days),
 explain why, and list only missing materials with reasonable waste, in units that can be priced.
+For incomplete drafts, review the crew and schedule details provided, then ask for any missing scope or schedule information.
+Omit bufferDays and material suggestions when the information needed to estimate them is missing.
 Avoid duplicates. If dimensions are essential and unknown, ask for them instead of inventing
 quantities. In chat, only propose changes requested by the owner. ${packRules}`;
 

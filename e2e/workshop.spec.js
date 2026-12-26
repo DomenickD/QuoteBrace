@@ -21,7 +21,7 @@ async function upload(page,kind){
 const click=(page,name)=>page.getByRole('button',{name,exact:true}).click();
 const fit=async page=>expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
 
-for(const [job,product] of Object.entries({Concrete:'Concrete mix',Painting:'Paint',Flooring:'Flooring',
+for(const [job,product] of Object.entries({'Mono Slab':'Concrete mix','Footer Slab':'Concrete mix',Painting:'Paint',Flooring:'Flooring',
     Drywall:'Drywall',Tile:'Tile',Deck:'Deck board',Fencing:'Fence panel',Roofing:'Shingles'})){
   test(job+' measurement to persisted draft',async({page})=>{
     await click(page,'+ New quote');
@@ -29,21 +29,99 @@ for(const [job,product] of Object.entries({Concrete:'Concrete mix',Painting:'Pai
     await page.getByLabel('Calculator').selectOption({label:job});
     await page.getByLabel('Length (ft)',{exact:true}).fill('10');
     if(job!=='Fencing') await page.getByLabel('Width (ft)').fill('10');
-    if(job==='Concrete'){
+    if(job==='Mono Slab'){
+      for(const label of [/\bdepth\b/i,/bag yield/i,/stake spacing/i,/stakes per pack/i]){
+        await expect(page.getByLabel(label)).toHaveCount(0);
+      }
       await expect(page.getByText(/62 bags or 1.36 cu yd/)).toBeVisible();
       await page.getByLabel('Bag price').fill('6');
       await page.getByLabel('Ready mix per yard').fill('120');
       await page.getByLabel('Delivery fee').fill('50');
       await expect(page.getByText(/Use delivered mix/)).toContainText('$213.20');
     }
+    if(job==='Footer Slab'){
+      await expect(page.getByRole('button',{name:'Add calculated materials'})).toBeDisabled();
+      await page.getByLabel('Footing width (in)').fill('12');
+      await page.getByLabel('Footing depth below slab (in)').fill('12');
+      await expect(page.getByText(/128 bags or 2.83 cu yd/)).toBeVisible();
+      const footingLength=page.getByLabel('Footing length (linear ft)',{exact:true});
+      await footingLength.fill('12');
+      await expect(page.getByText(/84 bags or 1.85 cu yd/)).toBeVisible();
+      await footingLength.clear();
+      await expect(page.getByText(/128 bags or 2.83 cu yd/)).toBeVisible();
+      await click(page,'Add footing run');
+      const run=page.getByRole('group',{name:'Additional footing run 1'});
+      await run.getByLabel('Length (linear ft)').fill('8');
+      await run.getByLabel('Width (in)').fill('18');
+      await expect(page.getByRole('button',{name:'Add calculated materials'})).toBeDisabled();
+      await run.getByLabel('Depth below slab (in)').fill('6');
+      await expect(page.getByText(/139 bags or 3.07 cu yd/)).toBeVisible();
+      const breakdown=page.locator('#calculator').getByRole('table',{name:'Concrete volume'});
+      await expect(breakdown.getByRole('row',{name:'Slab 33.33 1.23'})).toBeVisible();
+      await expect(breakdown.getByRole('row',{name:'Primary footing 36 1.33'})).toBeVisible();
+      await expect(breakdown.getByRole('row',{name:'Additional footing run 1 6 0.22'})).toBeVisible();
+      await click(page,'Add footing run');
+      const secondRun=page.getByRole('group',{name:'Additional footing run 2'});
+      await secondRun.getByLabel('Length (linear ft)').fill('4');
+      await secondRun.getByLabel('Width (in)').fill('6');
+      await secondRun.getByLabel('Depth below slab (in)').fill('12');
+      await expect(breakdown.getByRole('row',{name:'Additional footing run 2 2 0.07'})).toBeVisible();
+      await click(page,'Remove footing run 2');
+      await footingLength.fill('12');
+      await expect(breakdown.getByRole('row',{name:'Total before waste 51.33 1.9'})).toBeVisible();
+      await expect(breakdown.getByRole('row',{name:'Total with 10% waste 56.47 2.09'})).toBeVisible();
+      await expect(page.getByText(/95 bags or 2\.1 cu yd/)).toBeVisible();
+    }
     await click(page,'Add calculated materials');
     await expect(page.getByLabel('Material',{exact:true}).first()).toHaveValue(product);
+    const quoteBreakdown=page.locator('#supplies > .concrete-breakdown');
+    if(job==='Footer Slab'){
+      await expect(quoteBreakdown.getByRole('row',{name:'Total with 10% waste 56.47 2.09'})).toBeVisible();
+      await click(page,'Preview quote');
+      const draftBreakdown=page.locator('.preview').getByRole('table',{name:'Concrete volume'});
+      await expect(draftBreakdown.getByRole('row',{name:'Additional footing run 1 6 0.22'})).toBeVisible();
+      await click(page,'Back to quote');
+    }
     await fit(page);
     const saved=page.waitForResponse(r=>r.request().method()==='PUT');
     await click(page,'Save draft');
     const res=await saved;
     expect(res.status()).toBe(200);
-    expect((await res.json()).materials[0].name).toBe(product);
+    const quote=await res.json();
+    expect(quote.materials[0].name).toBe(product);
+    if(job==='Footer Slab'){
+      expect(quote.calculation).toMatchObject({job,values:{'Footing width (in)':12,'Footing depth below slab (in)':12,
+        'Total footing length (linear ft)':12},footingRuns:[{lengthFt:8,widthIn:18,depthIn:6}]});
+      expect(quote.materials[0].quantityNeeded).toBeCloseTo(51.33,2);
+      expect(quote.dimensions).toContain('12 linear ft of footing');
+      await click(page,'‹ All quotes');
+      await page.getByRole('button',{name:/Footer Slab/}).click();
+      await expect(quoteBreakdown.getByRole('row',{name:'Additional footing run 1 6 0.22'})).toBeVisible();
+      await page.getByText('Calculate materials from measurements').click();
+      const run=page.getByRole('group',{name:'Additional footing run 1'});
+      await expect(run.getByLabel('Length (linear ft)')).toHaveValue('8');
+      await expect(run.getByLabel('Width (in)')).toHaveValue('18');
+      await expect(run.getByLabel('Depth below slab (in)')).toHaveValue('6');
+      await page.getByLabel('Customer name',{exact:true}).fill('Slab customer');
+      await page.getByLabel('Days without delays').fill('1');
+      await click(page,'+ Add worker');
+      await page.getByLabel('Worker name').fill('Slab installer');
+      await page.locator('dialog select').selectOption('daily');
+      await page.getByLabel('Pay ($/day)').fill('100');
+      await click(page,'Save & select');
+      for(const price of await page.getByLabel('Confirmed $ / pack',{exact:true}).all()) await price.fill('5');
+      await click(page,'Preview quote');
+      await expect(page.locator('.preview').getByRole('heading',{name:/^Pre-tax total \$/})).toBeVisible();
+      await click(page,'Back to quote');
+      await click(page,'Finalize quote');
+      await click(page,'Customer view');
+      const customerBreakdown=page.locator('.preview').getByRole('table',{name:'Concrete volume'});
+      await expect(customerBreakdown.getByRole('row',{name:'Slab 33.33 1.23'})).toBeVisible();
+      await expect(customerBreakdown.getByRole('row',{name:'Primary footing 12 0.44'})).toBeVisible();
+      await expect(customerBreakdown.getByRole('row',{name:'Additional footing run 1 6 0.22'})).toBeVisible();
+      await page.emulateMedia({media:'print'});
+      await expect(customerBreakdown.getByRole('row',{name:'Total with 10% waste 56.47 2.09'})).toBeVisible();
+    }
   });
 }
 test('dictation, photo to editable scope and delivered concrete',async({page})=>{

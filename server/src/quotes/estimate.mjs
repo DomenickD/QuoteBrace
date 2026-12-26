@@ -1,10 +1,14 @@
 export const referenceDate='2026-12-19';
-import {round2,materialLineTotal} from './calc.mjs';
+import {round2,materialLineTotal,quantityWithWaste} from './calc.mjs';
 export const stores=["Lowe's","Home Depot","Mobile Home Depot"];
 export const tiers=['Budget','Standard','Premium','My preferred products'];
-// Defaults are editable estimating assumptions. Area always means actual surface area.
+const slabDefaults={'Thickness (in)':4,'Bag yield (cu ft)':0.6,'Form length (ft)':8,'Stake spacing (ft)':2,
+  'Reinforcement coverage (sq ft, 0 to omit)':0,'Stakes per pack':1};
+export const footingLengthField='Total footing length (linear ft)';
+// Area always means actual surface area.
 export const jobs={
-  Concrete:{'Thickness (in)':4,'Base depth (in)':0,'Bag yield (cu ft)':0.6,'Form length (ft)':8,'Stake spacing (ft)':2,'Reinforcement coverage (sq ft, 0 to omit)':0,'Stakes per pack':1},
+  Concrete:{...slabDefaults,'Base depth (in)':0},
+  'Footer Slab':{...slabDefaults,'Footing width (in)':null,'Footing depth below slab (in)':null,[footingLengthField]:null},
   Deck:{'Board face (in)':5.5,'Board length (ft)':12,'Joist spacing (in)':16,'Posts per plan':0,'Fasteners per crossing':2},
   Flooring:{'Box coverage (sq ft)':20,'Underlay roll (sq ft)':100,'Transitions':1},
   Painting:{'Coats':2,'Coverage per gallon (sq ft)':350,'Primer coats':1,'Roller covers':2,'Tape rolls':1},
@@ -13,13 +17,52 @@ export const jobs={
   Roofing:{'Bundle coverage (sq ft)':33.33,'Underlay roll (sq ft)':400,'Flashing run (ft)':0,'Nails per square':320},
   Tile:{'Box coverage (sq ft)':10,'Mortar coverage (sq ft)':50,'Grout coverage (sq ft)':100,'Spacers per sq ft':4}
 };
-export function calculate(job,length,width,waste,values) {
+const validMeasurement=n=>Number.isFinite(n)&&n>=0&&n<=100000;
+
+export function slabConcreteVolumes(job,length,width,values,footingRuns=[]) {
+  const slab=length*width*values['Thickness (in)']/12;
+  if(job!=='Footer Slab') return {slab,footings:[],total:slab};
+  const footingLength=values[footingLengthField];
+  const footingWidth=values['Footing width (in)']/12;
+  if(footingLength==null&&footingWidth*2>=Math.min(length,width)) return null;
+  // The default centerline is inset by half the footing width, counting each corner once.
+  const primaryLength=footingLength??(2*(length+width)-4*footingWidth);
+  const footings=[primaryLength*footingWidth*values['Footing depth below slab (in)']/12];
+  if(!Array.isArray(footingRuns)) return null;
+  for(const footing of footingRuns){
+    const {lengthFt,widthIn,depthIn}=footing??{};
+    if(![lengthFt,widthIn,depthIn].every(n=>validMeasurement(n)&&n>0)) return null;
+    footings.push(lengthFt*(widthIn/12)*(depthIn/12));
+  }
+  return {slab,footings,total:footings.reduce((sum,volume)=>sum+volume,slab)};
+}
+
+export const readyMixOrderYards=cuFt=>Math.ceil(cuFt/27*100)/100;
+export const readyMixDeliveryName=cuYd=>`Ready-mix delivery · ${cuYd} cu yd`;
+
+export function quoteConcreteBreakdown({calculation,materials}) {
+  if(calculation?.job!=='Footer Slab') return null;
+  const {job,length,width,waste,values,footingRuns}=calculation;
+  const [mix]=calculate(job,length,width,waste,values,footingRuns);
+  if(!mix) return null;
+  const totalWithWaste=quantityWithWaste(mix.quantityNeeded,waste);
+  const deliveryName=readyMixDeliveryName(readyMixOrderYards(totalWithWaste));
+  const applied=materials.some(m=>
+    (m.name===mix.name&&m.unit===mix.unit&&m.quantityNeeded===mix.quantityNeeded&&m.wastePercent===waste)||
+    (m.name===deliveryName&&m.unit==='lot'&&m.quantityNeeded===1&&m.wastePercent===0));
+  if(!applied) return null;
+  return {volumes:slabConcreteVolumes(job,length,width,values,footingRuns),totalWithWaste,waste};
+}
+
+export function calculate(job,length,width,waste,values,footingRuns=[]) {
   const defaults=jobs[job];
   if(!defaults) return [];
-  const args=Object.keys(defaults).map(k=>values[k]);
-  if (![length,width,waste,...args].every(n=>Number.isFinite(n)&&n>=0&&n<=100000)
-      || !length || !width || waste>100 || args.some((n,i)=>!n&&Object.values(defaults)[i]!==0)) return [];
-  const [a,b,c,d,e,f,g]=args;
+  const footingLength=values[footingLengthField];
+  const fields=Object.keys(defaults).filter(field=>field!==footingLengthField||footingLength!=null);
+  const args=fields.map(field=>values[field]);
+  if (![length,width,waste,...args].every(validMeasurement)
+      || !length || !width || waste>100 || args.some((n,i)=>!n&&defaults[fields[i]]!==0)) return [];
+  const [a,b,c,d,e]=args;
   const area=length*width, perimeter=2*(length+width);
   const ceil=Math.ceil;
   const lines=[];
@@ -28,12 +71,19 @@ export function calculate(job,length,width,waste,values) {
   }
   switch(job){
     case 'Concrete':
-      add('Concrete mix',area*a/12,'cu ft',c,waste,'Bag yield '+c+' cu ft');
-      add('Gravel base',area*b/324,'cu yd',1);
-      add('Form board',perimeter,'ft',d);
-      add('Form stake',2*(ceil(length/e)+ceil(width/e)),'each',g,0);
-      if(f) add('Reinforcement mesh',area,'sq ft',f);
+    case 'Footer Slab': {
+      const {'Bag yield (cu ft)':bagYield,'Form length (ft)':formLength,
+        'Stake spacing (ft)':stakeSpacing,'Stakes per pack':stakePack,
+        'Reinforcement coverage (sq ft, 0 to omit)':meshCoverage}=values;
+      const volumes=slabConcreteVolumes(job,length,width,values,footingRuns);
+      if(!volumes) return [];
+      add('Concrete mix',volumes.total,'cu ft',bagYield,waste,'Bag yield '+bagYield+' cu ft');
+      if(job==='Concrete') add('Gravel base',area*values['Base depth (in)']/324,'cu yd',1);
+      add('Form board',perimeter,'ft',formLength);
+      add('Form stake',2*(ceil(length/stakeSpacing)+ceil(width/stakeSpacing)),'each',stakePack,0);
+      if(meshCoverage) add('Reinforcement mesh',area,'sq ft',meshCoverage);
       break;
+    }
     case 'Deck': {
       const rows=ceil(width*12/a), joists=ceil(length*12/c)+1;
       add('Deck board',rows*length,'ft',b);

@@ -6,7 +6,7 @@ const invoices = require('./invoices');
 const { renderInvoicePdf } = require('./pdf');
 const calc = require('./calc.mjs');
 const gemini = require('../gemini/client');
-const {choices,key} = require('./estimate.mjs');
+const {choices,key,quoteConcreteBreakdown} = require('./estimate.mjs');
 const {extras,suggest,measuredJob}=require('./autofill');
 
 const router = express.Router();
@@ -145,7 +145,7 @@ router.post('/:id/chat', asyncHandler(async (req,res) => {
   check(q.status==='draft','Reopen the quote first.',409);
   check(!gemini.isUsingFixtures(),'Configure GEMINI_API_KEY to enable the assistant.',503);
   const message = text(req.body.message,4000);
-  check(message && q.jobType,'Enter the job description and a message.');
+  check(message,'Enter a message.');
   const result = await gemini.runIntakeTurn({quote:q,userMessage:message,plan:req.body.plan===true});
   if(result.suggestion.materials?.length){
     const tools=await workshop.tools(req.user.id);
@@ -343,7 +343,8 @@ router.get('/:id/customer-view', asyncHandler(async (req, res) => {
   if (!totals.readyToFinalize.ready) {
     return res.status(409).json({ error: 'Quote is not ready for a customer view yet.', errors: totals.readyToFinalize.errors });
   }
-  res.json(customerDocument(quote,totals));
+  const concreteBreakdown=quoteConcreteBreakdown(quote);
+  res.json({...customerDocument(quote,totals),...(concreteBreakdown&&{concreteBreakdown})});
 }));
 
 function customerDocument(quote,totals) {

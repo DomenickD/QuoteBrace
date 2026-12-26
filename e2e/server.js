@@ -22,7 +22,9 @@ gemini.runFullIntakeTurn=async({userMessage})=>userMessage.startsWith('Measured 
   : ({reply:'What thickness?',extracted:{
   jobType:'Concrete slab',dimensions:'10 x 10 ft',baseDays:1,
   crew:[{name:'Test Worker',dayRate:300}],materials:[blankMaterial({name:'Forms'})]}});
-gemini.runIntakeTurn=async()=>({reply:'Allow for weather',suggestion:{bufferDays:1,materials:[]}});
+gemini.runIntakeTurn=async({quote})=>quote.jobType
+  ? {reply:'Allow for weather',suggestion:{bufferDays:1,materials:[]}}
+  : {reply:'What work is included in the schedule?',suggestion:{materials:[]}};
 (async()=>{
   await require('../server/src/db').migrate();
   for (const browser of ['desktop','mobile']) {

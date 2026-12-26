@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import {LibraryTools,Calculator,Basket,PricePicker} from '../components/Estimator.jsx';
+import {LibraryTools,Calculator,Basket,PricePicker,ConcreteBreakdown} from '../components/Estimator.jsx';
 import QuickAddMaterials from '../components/QuickAddMaterials.jsx';
 import {JobPanel,Capture} from '../components/FieldTools.jsx';
 import {starterFor} from '../components/Starter';
@@ -8,6 +8,7 @@ import {CustomerPicker} from './Billing';
 import InvoiceEditor from '../components/InvoiceEditor.jsx';
 import { api } from '../api.js';
 import { computeTotals, materialLineTotal, crewMemberCost, crewHours, crewTotal } from '../../../server/src/quotes/calc.mjs';
+import { quoteConcreteBreakdown } from '../../../server/src/quotes/estimate.mjs';
 
 const money = n => n == null ? '—' : n.toLocaleString('en-US',{style:'currency',currency:'USD'});
 const shortName = name => {
@@ -240,18 +241,36 @@ export default function QuoteBuilderPage({initial,dirtyRef}) {
       show(n=>n+1);
     },'Checking saved prices...');
   }
-  if (preview) return <section className="preview">
+  const concreteBreakdown=quoteConcreteBreakdown(q);
+  const draftPreview=preview==='draft';
+  const previewQuote=draftPreview?{
+    customer:q.customer,jobType:q.jobType,dimensions:q.dimensions,scopeSummary:q.materials,
+    total:ready?totals.preTaxQuote:null,concreteBreakdown,
+  }:preview;
+  return <>
+  {previewQuote&&<section className="preview">
     <div className="row"><button onClick={()=>setPreview(null)}>Back to quote</button>
       <button onClick={()=>window.print()}>Print / PDF</button></div>
-    <small>QuoteBrace · Estimate</small><h1>{preview.customer.name}</h1>
-    <p>{preview.customer.address}<br/>{preview.customer.email} {preview.customer.phone}</p>
-    <h2>{preview.jobType}</h2><p>{preview.dimensions}</p>
-    {preview.scopeSummary.map((m,i)=><p key={i}>{m.name} · {m.quantityNeeded} {m.unit}</p>)}
+    <small>QuoteBrace · {draftPreview?'Draft estimate':'Estimate'}</small>
+    <h1>{previewQuote.customer.name?.trim()||'Unnamed customer'}</h1>
+    {(previewQuote.customer.address||previewQuote.customer.email||previewQuote.customer.phone)&&<p>
+      {previewQuote.customer.address}{previewQuote.customer.address&&<br/>}{previewQuote.customer.email} {previewQuote.customer.phone}
+    </p>}
+    {previewQuote.jobType?.trim()&&<h2>{previewQuote.jobType}</h2>}
+    {previewQuote.dimensions&&<p>{previewQuote.dimensions}</p>}
+    {previewQuote.scopeSummary.map((m,i)=><p key={i}>{m.name?.trim()||'Unnamed material'}
+      {m.quantityNeeded!=null&&<> · {m.quantityNeeded} {m.unit}</>}</p>)}
+    {previewQuote.concreteBreakdown&&<ConcreteBreakdown {...previewQuote.concreteBreakdown}/>}
+    {draftPreview&&<>
+      <h2>Crew &amp; schedule</h2>
+      <p><strong>Assigned crew</strong> · {q.crew.length?q.crew.map(worker=>worker.name).join(', '):'No crew assigned'}</p>
+      <p><strong>Work days</strong> · {q.baseDays??'Not entered'}</p>
+      <p><strong>Buffer days</strong> · {q.bufferDays??'Not entered'}</p>
+    </>}
     <hr/>
-    <h2>Pre-tax total {money(preview.total)}</h2>
-  </section>;
-
-  return <fieldset disabled={!!busy}>{notice}
+    <h2>Pre-tax total {Number.isFinite(previewQuote.total)?money(previewQuote.total):'pending'}</h2>
+  </section>}
+  <fieldset hidden={!!previewQuote} disabled={!!busy}>{notice}
     <header>
       <div><button className="link" onClick={()=>run(async()=>{await save();await library();})}>‹ All quotes</button>
         <h1>{q.customer.name || 'New quote'}</h1><small>{dirty?'Unsaved changes':locked?'Finalized':'Draft saved'}</small></div>
@@ -271,7 +290,10 @@ export default function QuoteBuilderPage({initial,dirtyRef}) {
         {locked ? <>
           <button className="secondary" onClick={()=>run(async()=>saved(await api.reopen(q.id)))}>Edit quote</button>
           <button onClick={()=>run(async()=>setPreview(await api.getCustomerView(q.id)),'Opening…')}>Customer view</button>
-        </> : <button onClick={()=>run(save)}>Save draft</button>}
+        </> : <>
+          <button className="secondary" onClick={()=>setPreview('draft')}>Preview quote</button>
+          <button onClick={()=>run(save)}>Save draft</button>
+        </>}
       </div>
     </header>
     {locked&&<JobPanel key={q.id} {...{q,run,saved,totals,live,refresh}}/>}
@@ -365,6 +387,7 @@ export default function QuoteBuilderPage({initial,dirtyRef}) {
         {!locked&&<QuickAddMaterials key={q.id} {...{q,settings,change}}/>}
         <p>Check pack sizes and local prices before confirming. Changes to specifications clear the price. Review prices after changing quantities.</p>
         {!locked&&<PriceReview materials={q.materials} change={change}/>}
+        {concreteBreakdown&&<ConcreteBreakdown {...concreteBreakdown}/>}
         {!locked&&<><Calculator key={q.id+JSON.stringify(q.measurements)} {...{q,change,applyAndPrice}}/><Basket {...{q,settings,change}}/></>}
         {q.materials.map((m,i)=><Material key={m.id} area={q.preferredStore} {...{m,showPrices,run,refresh,locked,settings}}
           remove={()=>change({materials:q.materials.filter(x=>x!==m)})}
@@ -415,5 +438,6 @@ export default function QuoteBuilderPage({initial,dirtyRef}) {
       </section>
     </aside>
     </div>
-  </fieldset>;
+  </fieldset>
+  </>;
 }
