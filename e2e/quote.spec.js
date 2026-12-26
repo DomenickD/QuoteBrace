@@ -6,6 +6,20 @@ test.beforeEach(async({page})=>{
   await page.getByRole('button',{name:'Sign in'}).click();
   await page.getByText('+ New quote').click();
 });
+test('the QuoteBrace logo returns to the home page from every workspace view',async({page})=>{
+  const home=page.getByRole('link',{name:'QuoteBrace home'});
+  const quotes=page.getByRole('heading',{name:'Quotes',exact:true});
+  await expect(home).toHaveAttribute('href','/');
+  await home.click();
+  await expect(quotes).toBeVisible();
+  for(const view of ['Customers','Invoices','Settings']){
+    const tab=page.getByRole('button',{name:view,exact:true});
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-pressed','true');
+    await home.click();
+    await expect(quotes).toBeVisible();
+  }
+});
 test('quote preview shows partial unsaved drafts and returns to the same edits',async({page})=>{
   const click=name=>page.getByRole('button',{name,exact:true}).click();
   const preview=page.locator('.preview');

@@ -71,6 +71,12 @@ for(const [job,product] of Object.entries({'Mono Slab':'Concrete mix','Footer Sl
       await expect(breakdown.getByRole('row',{name:'Total before waste 51.33 1.9'})).toBeVisible();
       await expect(breakdown.getByRole('row',{name:'Total with 10% waste 56.47 2.09'})).toBeVisible();
       await expect(page.getByText(/95 bags or 2\.1 cu yd/)).toBeVisible();
+      await page.getByLabel('Include block stem wall').check();
+      await expect(page.getByRole('button',{name:'Add calculated materials'})).toBeDisabled();
+      await page.getByLabel('Stem wall height (in)').fill('24');
+      await page.getByLabel('Stem wall length (linear ft)').fill('20');
+      await expect(page.getByText(/50 blocks to buy/)).toBeVisible();
+      await expect(page.getByText(/95 bags or 2\.1 cu yd/)).toBeVisible();
     }
     await click(page,'Add calculated materials');
     await expect(page.getByLabel('Material',{exact:true}).first()).toHaveValue(product);
@@ -91,8 +97,10 @@ for(const [job,product] of Object.entries({'Mono Slab':'Concrete mix','Footer Sl
     expect(quote.materials[0].name).toBe(product);
     if(job==='Footer Slab'){
       expect(quote.calculation).toMatchObject({job,values:{'Footing width (in)':12,'Footing depth below slab (in)':12,
-        'Total footing length (linear ft)':12},footingRuns:[{lengthFt:8,widthIn:18,depthIn:6}]});
+        'Total footing length (linear ft)':12},footingRuns:[{lengthFt:8,widthIn:18,depthIn:6}],
+        stemWall:{lengthFt:20,heightIn:24,blockLengthIn:16,blockHeightIn:8}});
       expect(quote.materials[0].quantityNeeded).toBeCloseTo(51.33,2);
+      expect(quote.materials).toContainEqual(expect.objectContaining({name:'Stem wall concrete block',quantityNeeded:45,wastePercent:10}));
       expect(quote.dimensions).toContain('12 linear ft of footing');
       await click(page,'‹ All quotes');
       await page.getByRole('button',{name:/Footer Slab/}).click();
@@ -101,7 +109,8 @@ for(const [job,product] of Object.entries({'Mono Slab':'Concrete mix','Footer Sl
       const run=page.getByRole('group',{name:'Additional footing run 1'});
       await expect(run.getByLabel('Length (linear ft)')).toHaveValue('8');
       await expect(run.getByLabel('Width (in)')).toHaveValue('18');
-      await expect(run.getByLabel('Depth below slab (in)')).toHaveValue('6');
+      await expect(run.getByLabel('Footing thickness (in)')).toHaveValue('6');
+      await expect(page.getByLabel('Stem wall height (in)')).toHaveValue('24');
       await page.getByLabel('Customer name',{exact:true}).fill('Slab customer');
       await page.getByLabel('Days without delays').fill('1');
       await click(page,'+ Add worker');

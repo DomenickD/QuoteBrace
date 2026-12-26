@@ -30,7 +30,7 @@ function AppShell() {
   return (
     <div className="app-shell">
       <nav className="top-nav">
-        <span className="brand">QuoteBrace</span>
+        <a className="brand" href="/" aria-label="QuoteBrace home">QuoteBrace</a>
         <span className="signed-in-as">{user.displayName}</span>
         {['quotes','customers','invoices','settings'].map(v=>
           <button key={v} type="button" aria-pressed={view===v} onClick={()=>view!==v&&go(v)}>{v[0].toUpperCase()+v.slice(1)}</button>)}

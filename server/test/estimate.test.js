@@ -42,6 +42,20 @@ test('footer slab sums runs with different dimensions and rejects incomplete run
   assert.deepEqual(calculate(job,12,8,0,values,[...runs,{lengthFt:3,widthIn:12,depthIn:null}]),[]);
   assert.deepEqual(calculate(job,12,8,0,values,{}),[]);
 });
+test('block stem wall uses the primary footing centerline or a custom length and leaves the concrete volume separate',()=>{
+  const job='Footer Slab';
+  const values={...jobs[job],'Footing width (in)':12,'Footing depth below slab (in)':12};
+  const runs=[{lengthFt:8,widthIn:18,depthIn:6}];
+  const stemWall={heightIn:24,blockHeightIn:8,blockLengthIn:16};
+  const lines=calculate(job,10,10,10,values,runs,stemWall);
+  const blocks=lines.at(-1);
+  assert.equal(blocks.name,'Stem wall concrete block');
+  assert.equal(blocks.quantityNeeded,81);
+  assert.equal(materialLineTotal({...blocks,unitPrice:1}).packsToBuy,90);
+  assert.deepEqual(lines.slice(0,-1),calculate(job,10,10,10,values,runs));
+  assert.equal(calculate(job,10,10,10,values,runs,{...stemWall,lengthFt:20,heightIn:15}).at(-1).quantityNeeded,30);
+  assert.deepEqual(calculate(job,10,10,10,values,runs,{...stemWall,heightIn:null}),[]);
+});
 test('the quote shows the applied footing volumes for bagged or delivered concrete',()=>{
   const job='Footer Slab';
   const values={...jobs[job],'Footing width (in)':12,'Footing depth below slab (in)':12,[footingLengthField]:12};

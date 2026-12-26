@@ -2,7 +2,7 @@ import {findStarters} from './Starter';
 import {PriceBook} from './PriceBook';
 import React,{useState} from 'react';
 import {jobs,calculate,stores,tiers,baskets,choices,fresh,key,productKey,footingLengthField,slabConcreteVolumes,
-  readyMixOrderYards,readyMixDeliveryName} from '../../../server/src/quotes/estimate.mjs';
+  readyMixOrderYards,readyMixDeliveryName,stemWallBlockName} from '../../../server/src/quotes/estimate.mjs';
 import {materialLineTotal,quantityWithWaste,round2} from '../../../server/src/quotes/calc.mjs';
 import {api} from '../api';
 
@@ -102,6 +102,9 @@ const calculatorLabels={Concrete:'Mono Slab'};
 const hiddenCalculatorFields=new Set(['Base depth (in)','Bag yield (cu ft)','Stake spacing (ft)','Stakes per pack']);
 const primaryFootingFields=[footingLengthField,'Footing width (in)','Footing depth below slab (in)'];
 const runFields={lengthFt:'Length (linear ft)',widthIn:'Width (in)',depthIn:'Depth below slab (in)'};
+const stemWallFields={heightIn:'Stem wall height (in)',lengthFt:'Stem wall length (linear ft)',
+  blockLengthIn:'Nominal block length (in)',blockHeightIn:'Nominal block height (in)'};
+const stemWallDefaults={heightIn:null,lengthFt:null,blockLengthIn:16,blockHeightIn:8};
 
 export function ConcreteBreakdown({volumes,totalWithWaste,waste}){
   const parts=[['Slab',volumes.slab],...volumes.footings.map((volume,index)=>[
@@ -122,13 +125,14 @@ export function Calculator({q,change,applyAndPrice}){
   const [job,select]=useState(previous?.job||measured?.job||'Concrete');
   const [values,edit]=useState(()=>({...jobs[job],...(job==='Concrete'&&measured?{'Thickness (in)':measured.thicknessIn}:{}),...previous?.values}));
   const [footingRuns,setFootingRuns]=useState(()=>previous?.footingRuns??[]);
+  const [stemWall,setStemWall]=useState(()=>previous?.stemWall??null);
   const [length,L]=useState(previous?.length??measured?.lengthFt??null),[width,W]=useState(previous?.width??measured?.widthFt??null),[waste,extra]=useState(previous?.waste??10);
   const [bag,B]=useState(null),[yard,Y]=useState(null),[delivery,D]=useState(0);
   const [ready,R]=useState(false);
   const [note,setNote]=useState('');
   const fence=job==='Fencing';
   const footer=job==='Footer Slab';
-  const result=calculate(job,length,fence?1:width,waste,values,footingRuns);
+  const result=calculate(job,length,fence?1:width,waste,values,footingRuns,stemWall);
   const slab=(job==='Concrete'||footer)&&result.length>0;
   const totalWithWaste=slab?quantityWithWaste(result[0].quantityNeeded,waste):0;
   const volume=readyMixOrderYards(totalWithWaste);
@@ -138,7 +142,7 @@ export function Calculator({q,change,applyAndPrice}){
   if(offer) result[0]={name:'Ready-mix concrete',unit:'cu yd',quantityNeeded:volume,packSize:0.01,wastePercent:0,
     specNotes:'Includes waste. Confirm delivery minimum and supplier increment.'};
   const match=q.dimensions?.match(/(\d+(?:\.\d+)?)\s*(?:ft|')?\s*[x×]\s*(\d+(?:\.\d+)?)/i);
-  function choose(name){select(name);edit(jobs[name]);setFootingRuns([]);R(false);setNote('');}
+  function choose(name){select(name);edit(jobs[name]);setFootingRuns([]);setStemWall(null);R(false);setNote('');}
   function add(auto){
     const lines=result.map(m=>({...m,id:crypto.randomUUID(),priceStatus:'unpriced'}));
     if(slab&&!offer&&bag>0) Object.assign(lines[0],{unitPrice:bag,priceStatus:'confirmed'});
@@ -161,12 +165,18 @@ export function Calculator({q,change,applyAndPrice}){
     if(slab) dimensions+=' · '+values['Thickness (in)']+' in thick';
     if(footer){
       const footing=values[footingLengthField]==null?'Perimeter footing':`${values[footingLengthField]} linear ft of footing`;
-      dimensions+=` · ${footing}, ${values['Footing width (in)']} in wide, ${values['Footing depth below slab (in)']} in below slab`;
+      const footingDepth=stemWall?'thick':'below slab';
+      dimensions+=` · ${footing}, ${values['Footing width (in)']} in wide, ${values['Footing depth below slab (in)']} in ${footingDepth}`;
       if(footingRuns.length) dimensions+=` · Additional footing runs (${footingRuns.length})`;
+      if(stemWall){
+        dimensions+=` · Block stem wall, ${stemWall.heightIn} in from top of footing to finished floor`;
+        if(stemWall.lengthFt!=null) dimensions+=`, ${stemWall.lengthFt} linear ft`;
+      }
     }
     const apply=auto?applyAndPrice:change;
     apply({materials:[...existing,...unique],jobType:q.jobType||(calculatorLabels[job]??job),dimensions,
-      calculation:{job,length,width:fence?1:width,waste,values,...(footer&&footingRuns.length?{footingRuns}:{})}});
+      calculation:{job,length,width:fence?1:width,waste,values,...(footer&&footingRuns.length?{footingRuns}:{}),
+        ...(footer&&stemWall?{stemWall}:{})}});
     setNote('Added '+unique.length+' and updated '+count+' matching lines. Review other packs and previously added items separately.');
   }
   return <details id="calculator" className="tool"><summary>Calculate materials from measurements</summary>
@@ -183,20 +193,23 @@ export function Calculator({q,change,applyAndPrice}){
       <Num label="Waste allowance (%)" value={waste} onChange={extra}/>
     </div>
     {footer&&<>
-      <p>Use the slab’s outside dimensions and measure footing depth from the underside of the slab. Leave the primary length blank for a full perimeter. Where runs meet, exclude any overlap from the added lengths.</p>
+      <p>Use the slab’s outside dimensions. {stemWall?'Enter the thickness of the concrete footing itself.':'Measure footing depth from the underside of the slab.'} Leave the primary length blank for a full perimeter. Where runs meet, exclude any overlap from the added lengths.</p>
       <fieldset>
         <legend>Primary footing</legend>
         {values[footingLengthField]==null&&length>0&&width>0&&values['Footing width (in)']>=6*Math.min(length,width)&&
           <p>For a full perimeter, footing width must be under half the slab’s shortest side.</p>}
         <div className="grid">
-          {primaryFootingFields.map(field=><Num key={field} label={field===footingLengthField?'Footing length (linear ft)':field}
-            value={values[field]} onChange={value=>edit({...values,[field]:value})}/>)}
+          {primaryFootingFields.map(field=>{
+            const label=field===footingLengthField?'Footing length (linear ft)':field;
+            return <Num key={field} label={stemWall&&field==='Footing depth below slab (in)'?'Footing thickness (in)':label}
+              value={values[field]} onChange={value=>edit({...values,[field]:value})}/>;
+          })}
         </div>
       </fieldset>
       {footingRuns.map((run,index)=><fieldset key={index}>
         <legend>Additional footing run {index+1}</legend>
         <div className="grid">
-          {Object.entries(runFields).map(([field,label])=><Num key={field} label={label}
+          {Object.entries(runFields).map(([field,label])=><Num key={field} label={stemWall&&field==='depthIn'?'Footing thickness (in)':label}
             value={run[field]} onChange={value=>setFootingRuns(runs=>runs.map((item,i)=>i===index?{...item,[field]:value}:item))}/>)}
         </div>
         <button type="button" className="secondary" onClick={()=>setFootingRuns(runs=>runs.filter((_,i)=>i!==index))}>
@@ -206,6 +219,16 @@ export function Calculator({q,change,applyAndPrice}){
       <button type="button" className="secondary" onClick={()=>setFootingRuns(runs=>[...runs,{lengthFt:null,widthIn:null,depthIn:null}])}>
         Add footing run
       </button>
+      <label className="check"><input type="checkbox" checked={stemWall!=null}
+        onChange={e=>setStemWall(e.target.checked?stemWallDefaults:null)}/>Include block stem wall</label>
+      {stemWall&&<fieldset>
+        <legend>Block stem wall</legend>
+        <p>Measure wall height from the top of the footing to the finished floor. Leave wall length blank to use the primary footing’s centerline. Use nominal block dimensions including the mortar joints.</p>
+        <div className="grid">
+          {Object.entries(stemWallFields).map(([field,label])=><Num key={field} label={label} value={stemWall[field]}
+            onChange={value=>setStemWall({...stemWall,[field]:value})}/>)}
+        </div>
+      </fieldset>}
     </>}
     {slab&&<>
       {breakdown&&<ConcreteBreakdown volumes={breakdown} {...{totalWithWaste,waste}}/>}
@@ -216,7 +239,11 @@ export function Calculator({q,change,applyAndPrice}){
       {bag>0&&<p>Bagged {money(bagCount*bag)}</p>}
       {yard>0&&delivery>=0&&delivery!=null&&<label className="check"><input type="checkbox" checked={ready} onChange={e=>R(e.target.checked)}/>Use delivered mix · {money(volume*yard+delivery)}</label>}
     </>}
-    {result.map(m=><p key={m.name}><b>{m.name}</b> · {round2(m.quantityNeeded)} {m.unit} · {m.wastePercent}% waste · {offer&&m===result[0]?'1 lot':materialLineTotal({...m,unitPrice:1}).packsToBuy+' packs of '+m.packSize}</p>)}
+    {result.map(m=>{
+      const packs=materialLineTotal({...m,unitPrice:1}).packsToBuy;
+      const order=m.name===stemWallBlockName?`${packs} blocks to buy`:`${packs} packs of ${m.packSize}`;
+      return <p key={m.name}><b>{m.name}</b> · {round2(m.quantityNeeded)} {m.unit} · {m.wastePercent}% waste · {offer&&m===result[0]?'1 lot':order}</p>;
+    })}
     <p>Applying replaces the job dimensions with the measurements above. For multi-part jobs, edit the final scope to include all areas.</p>
     <button disabled={!result.length||result.length+q.materials.length>100} onClick={()=>add(false)}>Add calculated materials</button>
     <button className="secondary" disabled={!result.length||result.length+q.materials.length>100}

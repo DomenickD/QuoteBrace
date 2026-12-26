@@ -93,14 +93,18 @@ function updateDraft(q,data,workers,catalog=[]) {
   check(!q.customer.email || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(q.customer.email), 'Check the contact email.');
   if(q.jobType!==data.jobType||q.dimensions!==data.dimensions) delete q.measurements;
   if (data.calculation) {
-    const {job,length,width,waste,values,footingRuns}=data.calculation;
+    const {job,length,width,waste,values,footingRuns,stemWall}=data.calculation;
     check(typeof job==='string'&&Object.hasOwn(jobs,job)&&values,'Unknown calculator.');
     if(job==='Concrete'&&values['Stakes per pack']===undefined)values['Stakes per pack']=1;
     const inputs=Object.fromEntries(Object.keys(jobs[job]).map(k=>[k,values[k]]));
-    check(calculate(job,length,width,waste,inputs,footingRuns).length,'Check calculator measurements.');
+    check(calculate(job,length,width,waste,inputs,footingRuns,stemWall).length,'Check calculator measurements.');
     q.calculation={job,length,width,waste,values:inputs};
     if(job==='Footer Slab'&&footingRuns?.length){
       q.calculation.footingRuns=footingRuns.map(({lengthFt,widthIn,depthIn})=>({lengthFt,widthIn,depthIn}));
+    }
+    if(job==='Footer Slab'&&stemWall!=null){
+      const {lengthFt=null,heightIn,blockLengthIn,blockHeightIn}=stemWall;
+      q.calculation.stemWall={lengthFt,heightIn,blockLengthIn,blockHeightIn};
     }
   } else delete q.calculation;
   q.jobType = text(data.jobType,4000);

@@ -18,15 +18,23 @@ export const jobs={
   Tile:{'Box coverage (sq ft)':10,'Mortar coverage (sq ft)':50,'Grout coverage (sq ft)':100,'Spacers per sq ft':4}
 };
 const validMeasurement=n=>Number.isFinite(n)&&n>=0&&n<=100000;
+export const stemWallBlockName='Stem wall concrete block';
+
+function primaryFootingLength(length,width,values) {
+  const enteredLength=values[footingLengthField];
+  if(enteredLength!=null) return enteredLength;
+  const footingWidth=values['Footing width (in)']/12;
+  if(footingWidth*2>=Math.min(length,width)) return null;
+  // The centerline is inset by half the footing width, counting each corner once.
+  return 2*(length+width)-4*footingWidth;
+}
 
 export function slabConcreteVolumes(job,length,width,values,footingRuns=[]) {
   const slab=length*width*values['Thickness (in)']/12;
   if(job!=='Footer Slab') return {slab,footings:[],total:slab};
-  const footingLength=values[footingLengthField];
+  const primaryLength=primaryFootingLength(length,width,values);
+  if(primaryLength==null) return null;
   const footingWidth=values['Footing width (in)']/12;
-  if(footingLength==null&&footingWidth*2>=Math.min(length,width)) return null;
-  // The default centerline is inset by half the footing width, counting each corner once.
-  const primaryLength=footingLength??(2*(length+width)-4*footingWidth);
   const footings=[primaryLength*footingWidth*values['Footing depth below slab (in)']/12];
   if(!Array.isArray(footingRuns)) return null;
   for(const footing of footingRuns){
@@ -42,8 +50,8 @@ export const readyMixDeliveryName=cuYd=>`Ready-mix delivery · ${cuYd} cu yd`;
 
 export function quoteConcreteBreakdown({calculation,materials}) {
   if(calculation?.job!=='Footer Slab') return null;
-  const {job,length,width,waste,values,footingRuns}=calculation;
-  const [mix]=calculate(job,length,width,waste,values,footingRuns);
+  const {job,length,width,waste,values,footingRuns,stemWall}=calculation;
+  const [mix]=calculate(job,length,width,waste,values,footingRuns,stemWall);
   if(!mix) return null;
   const totalWithWaste=quantityWithWaste(mix.quantityNeeded,waste);
   const deliveryName=readyMixDeliveryName(readyMixOrderYards(totalWithWaste));
@@ -54,7 +62,7 @@ export function quoteConcreteBreakdown({calculation,materials}) {
   return {volumes:slabConcreteVolumes(job,length,width,values,footingRuns),totalWithWaste,waste};
 }
 
-export function calculate(job,length,width,waste,values,footingRuns=[]) {
+export function calculate(job,length,width,waste,values,footingRuns=[],stemWall=null) {
   const defaults=jobs[job];
   if(!defaults) return [];
   const footingLength=values[footingLengthField];
@@ -82,6 +90,14 @@ export function calculate(job,length,width,waste,values,footingRuns=[]) {
       add('Form board',perimeter,'ft',formLength);
       add('Form stake',2*(ceil(length/stakeSpacing)+ceil(width/stakeSpacing)),'each',stakePack,0);
       if(meshCoverage) add('Reinforcement mesh',area,'sq ft',meshCoverage);
+      if(job==='Footer Slab'&&stemWall!=null){
+        const {heightIn,blockLengthIn,blockHeightIn}=stemWall;
+        const wallLength=stemWall.lengthFt??primaryFootingLength(length,width,values);
+        if(![wallLength,heightIn,blockLengthIn,blockHeightIn].every(n=>validMeasurement(n)&&n>0)) return [];
+        const courses=ceil(heightIn/blockHeightIn);
+        const blocksPerCourse=ceil(wallLength*12/blockLengthIn);
+        add(stemWallBlockName,courses*blocksPerCourse,'each',1,waste,`${blockHeightIn} × ${blockLengthIn} in nominal face`);
+      }
       break;
     }
     case 'Deck': {
